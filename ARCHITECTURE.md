@@ -119,6 +119,19 @@ from the conflict so a retry applies once.
   acceptance receipt (`appliedMap`). `scripts/check-transfers.mjs` holds the no-guessing rule, the
   single-resolver rule and the ledger name-only distinction in the source.
 
+## Licensing modules (v2.12.4)
+- `lib/modules.ts` is the one catalogue of licensable modules (26). The Licence Management screen
+  (`app/api/license/status/route.ts`) and `scripts/license-tool.cjs` both read it; `middleware.ts`
+  maps API paths to the same keys in `requiredFeatureForPath` and is the enforcement point.
+- Three lists exist and mean different things: licence **modules** (this catalogue), the middleware
+  **path → feature** map, and `DEFAULT_MENU_IDS` **navigation** access per user. A catalogue module
+  must be enforced by a path or be a navigation screen (`commercial-bills` is the latter);
+  `scripts/check-license-modules.cjs` fails the build otherwise. `sauda`, `godowns`, `profile`,
+  `sync` and `license` are navigation-only and fall back to `core`, so they are not licensable.
+- `--features all` writes every id into the token; `*` is a wildcard that also matches modules added
+  in later versions. An unknown id is refused at issue time. Only `NODE_ENV === 'test'` may override
+  the verification public key, in both the gate and the status route.
+
 ## Clone engine (v2.9.0)
 - The online side stores the whole organisation SQLite file in PostgreSQL (page-aligned chunks), so a
   full clone is a verified snapshot transfer while incremental sync stays event-based: a hybrid.

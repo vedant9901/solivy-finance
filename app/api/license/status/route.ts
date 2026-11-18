@@ -4,31 +4,11 @@ import { conditionalJson, adminWatermark } from '../../../../lib/data-version';
 import crypto from 'node:crypto';
 import { adminDb } from '../../../../lib/db';
 import { COOKIE, verifySession } from '../../../../lib/session';
+// v2.12.4: one catalogue, shared with the licence tool and checked against middleware's gate.
+import { MODULES } from '../../../../lib/modules';
 
 const PUBLIC_KEY_B64 = 'MCowBQYDK2VwAyEAInUktjI0jjuAmYTDfkOjKCiVopMVI3Gaa4cmxnwV1PQ=';
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MODULES = [
-  { id: 'core', name: 'Core access', description: 'Application access and core APIs' },
-  { id: 'dashboard', name: 'Dashboard', description: 'KPIs and finance overview' },
-  { id: 'accounts', name: 'Bank / Cash Accounts', description: 'Accounts and balances' },
-  { id: 'account-movements', name: 'Withdrawals / Transfers', description: 'Account movements' },
-  { id: 'parties', name: 'Parties', description: 'Vendors, customers and brokers' },
-  { id: 'purchase', name: 'Purchase / Sample', description: 'Purchases and payable calculations' },
-  { id: 'payments', name: 'Payments', description: 'Vendor payments and TDS' },
-  { id: 'money-in', name: 'Money In', description: 'Receipts and cash inflows' },
-  { id: 'interest', name: 'Interest Paid', description: 'Interest payment records' },
-  { id: 'funding', name: 'Funding / Loans', description: 'Loans and interest schedules' },
-  { id: 'import', name: 'CSV Import', description: 'Validated finance imports' },
-  { id: 'ledger', name: 'Vendor Ledger', description: 'Vendor balances and history' },
-  { id: 'receivables', name: 'Receivables', description: 'Customer receivables and collections' },
-  { id: 'reports', name: 'Reports', description: 'Finance summaries and exports' },
-  { id: 'bank', name: 'Bank Matching', description: 'Bank statement reconciliation' },
-  { id: 'backup', name: 'Backup / Restore', description: 'Company data backups' },
-  { id: 'gst', name: 'GST Filing', description: 'GST data and exports' },
-  { id: 'commercial-bills', name: 'Commercial Bills', description: 'Commercial bill workflows' },
-  { id: 'document-settings', name: 'Document Settings', description: 'Document layout and business details' },
-  { id: 'settings', name: 'Company / TDS Settings', description: 'Company and tax settings' },
-];
 
 type LicenseInfo = {
   status: string; reason?: string; licenseId?: string; customer?: string; edition?: string; perpetual?: boolean;
@@ -53,7 +33,12 @@ function parseToken(token: string, companyId: number): LicenseInfo {
     if (parts.length !== 2) return denied('invalid', 'License token format is invalid.');
     const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
     const signature = Buffer.from(parts[1], 'base64url');
-    const publicKey = crypto.createPublicKey({ key: Buffer.from(PUBLIC_KEY_B64, 'base64'), format: 'der', type: 'spki' });
+    // v2.12.4: the same test-only key override middleware.ts already uses, so the module list this
+    // screen reports can be verified against a synthetic licence. Guarded by NODE_ENV === 'test',
+    // exactly as there: in any other environment only the production key is ever trusted. This
+    // route is read-only and grants nothing — middleware remains the gate.
+    const keyB64 = (process.env.NODE_ENV === 'test' && process.env.SOLIVY_TEST_LICENSE_PUBLIC_KEY) || PUBLIC_KEY_B64;
+    const publicKey = crypto.createPublicKey({ key: Buffer.from(keyB64, 'base64'), format: 'der', type: 'spki' });
     if (!crypto.verify(null, Buffer.from(parts[0]), publicKey, signature)) return denied('invalid', 'License signature is invalid.');
     if (payload.product !== 'SOLIVY_FINANCE' || !payload.licenseId || !payload.customer) return denied('invalid', 'License is not for SOLIVY Finance.');
     const issued = Date.parse(payload.issuedAt);

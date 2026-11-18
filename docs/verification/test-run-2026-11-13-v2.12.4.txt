@@ -1,0 +1,57 @@
+SOLIVY Finance v2.12.4 — verification run (licence module catalogue)
+UTC 2026-11-13T10:44:43Z
+
+## typecheck
+exit 0 (0 errors)
+
+## the catalogue, as the tool prints it
+core,dashboard,accounts,account-movements,parties,party-aliases,purchase,payments,money-in,money-out,interest,funding,import,ledger,receivables,reports,bank,bank-statement-import,backup,secondary-backup,gst,tally-export,commercial-bills,intercompany-transfers,document-settings,settings
+
+26 modules. Use --features all to include every one of them.
+
+## licence module invariants
+PASS the module catalogue is readable and non-trivial
+PASS no duplicate module ids
+PASS every feature the middleware enforces is a licensable module
+PASS every licensable module is a real module — gated by an API path or a navigation screen
+PASS the navigation ids were read, so the check above is not vacuous
+PASS the licence status route uses the shared catalogue, not its own copy
+PASS the licence tool reads the shared catalogue
+PASS the licence tool refuses an unknown module id
+PASS --features all issues every module
+PASS the wildcard is still honoured
+PASS a licence tool run reports what it did not include
+PASS the licence key override is test-only in the middleware gate
+PASS the licence key override is test-only in the status route
+License module checks: 13/13 passed (26 modules, 25 enforced, 28 navigation ids)
+
+## licence tool self-test
+PASS Ed25519 time-limited and perpetual sign/verify self-tests
+
+## offline suite (SQLite)
+# tests 215
+# pass 200
+# fail 0
+# skipped 15
+NOTE: 15 skipped — tests/integration/grn-*.test.ts need SOLIVY_GRN_SAMPLE_PDF and
+SOLIVY_GRN_SAMPLE_PDF_MULTI; those sample PDFs are not present in this session.
+
+## online suite (real PostgreSQL, through the bridge)
+psql (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+# tests 59
+# pass 59
+# fail 0
+# skipped 0
+
+## browser suite (Chromium)
+# tests 22
+# pass 22
+# fail 0
+
+## the licence module tests, named
+ok 1 - the six modules the middleware enforced but the catalogue omitted are now listed
+ok 2 - a licence carrying every catalogue module opens the routes that were silently locked
+ok 3 - the licence issued from the old 20-module list locked six modules — the reported defect
+ok 4 - the gate is not weakened: a module left out of a licence is still locked
+ok 5 - the licence status screen reports every module, and which are included
+ok 6 - a wildcard licence still includes everything, including modules added later

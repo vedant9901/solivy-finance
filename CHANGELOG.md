@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.12.4 — 2026-11-13 (the licence module list was incomplete)
+Built on v2.12.3. No schema change, no new API route, no new network call, no sync change, no change
+to any financial calculation, and the licence gate is unchanged. Details in
+`LICENSE-MODULES-v2.12.4.md`.
+- **Fixed: a licence issued from the documented `--features` list silently refused six modules.** The
+  Licence Management screen named 20 modules; the application enforces 26. `money-out`,
+  `intercompany-transfers`, `tally-export`, `bank-statement-import`, `secondary-backup` and
+  `party-aliases` were absent from the catalogue, so a licence that looked complete returned
+  `403 LICENSE_FEATURE_LOCKED` on those routes — and the screen did not list them, so nothing said
+  why. Two hand-maintained lists (`middleware.ts` and the licence status route) had drifted.
+- `lib/modules.ts` is now the single catalogue of the 26 licensable modules; the Licence Management
+  screen and `license-tool.cjs` both read it.
+- **`--features all`** issues every module and writes them out by name, so the screen shows exactly
+  what was granted. `license-tool.cjs modules` prints the list; `--features '*'` is still a wildcard
+  that also covers modules added later; a comma-separated subset still works.
+- An **unknown module id is refused** instead of being written into a token where a typo would
+  silently disable the module it was meant to grant, and every issue prints what it did and did not
+  include.
+- `scripts/check-license-modules.cjs` (13 invariants) fails the build if the middleware ever
+  enforces a module the catalogue does not list.
+- The gate is **not weakened**: a module left out of a licence is still refused, which is asserted.
+  No module is granted by this release — customers who should have the six need a re-issued token.
+- The licence **status** route now honours the same test-only public-key override `middleware.ts`
+  already had, guarded identically by `NODE_ENV === 'test'`, so the reported module list can be
+  verified; production trusts only the production key, held by a source check in both files.
+
 ## 2.12.3 — 2026-11-07 (inter-company transfer: choosing the destination's account)
 Built on v2.12.2. No schema change, no new API route, no new network call, no sync change, no change
 to any financial calculation. Details in `TRANSFER-ACCOUNT-MAPPING-v2.12.3.md`.

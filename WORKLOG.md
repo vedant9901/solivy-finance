@@ -1,5 +1,45 @@
 # Worklog
 
+## 2026-11-13 — v2.12.4 (the licence `--features` list did not name every module)
+**Reported:** the `license-tool.cjs issue` command from the Licence Management screen, with the
+request that all modules appear in it.
+
+**Root cause.** Two hand-maintained lists had drifted. `requiredFeatureForPath` in `middleware.ts`
+maps each API path to the feature key a token must carry; `app/api/license/status/route.ts` held a
+private `MODULES` array of 20 that drove the screen and the documented command. Six enforced keys
+were missing from it: `money-out`, `intercompany-transfers`, `tally-export`,
+`bank-statement-import`, `secondary-backup`, `party-aliases`. A licence issued from the documented
+list therefore looked complete and returned `403 LICENSE_FEATURE_LOCKED` on those routes, with the
+modules not even listed on the screen. Reproduced in a test against the real middleware with a real
+signed token.
+
+**Facts established while inspecting:**
+- There is a third list — `DEFAULT_MENU_IDS` (28 navigation ids, in `app/api/users/route.ts` and
+  `app/api/login/route.ts`) — which is session menu access, not licensing. `commercial-bills` is a
+  navigation module with no API route of its own, so "every catalogue module is enforced" is the
+  wrong invariant; "enforced **or** navigable" is the right one.
+- `sauda`, `godowns`, `profile`, `sync`, `license` are navigation screens whose routes fall back to
+  `core`. Deliberately not listed as licensable modules — a module that enforces nothing would
+  misrepresent what was sold.
+- `middleware.ts` already had a `NODE_ENV === 'test'` public-key override; the status route did not,
+  which is why the screen's module list had never been testable.
+
+**Done:** `lib/modules.ts` as the single catalogue (26); the status route reads it; the tool reads
+it and gained `modules`, `--features all`, refusal of unknown ids, and a report of what it did and
+did not include; both on-screen example commands now use `--features all`;
+`scripts/check-license-modules.cjs` (13 invariants, wired into `check:*`) holds the two lists
+together.
+
+**Deliberately not done:** the gate is not weakened (a module left out is still locked, asserted);
+no module is granted by this release; no token re-issued — that is the user's to sign.
+
+**Evidence:** `docs/verification/test-run-2026-11-13-v2.12.4.txt` — typecheck 0 errors; offline
+200/200 run, 0 failures (15 GRN tests skipped, sample PDFs absent); online 59/59 on real PostgreSQL
+16.15; browser 22/22; 23 source-check scripts; licence tool self-test PASS.
+
+**Still not verified:** `next build` / `next lint` (npm registry unreachable), Neon, Windows client
+activation.
+
 ## 2026-11-07 (final) — v2.12.3: the sender nominates the destination's receiving account
 The brief, restated by the user: a money-in transferred to another organization must not require an
 identically named account — it should land in the **destination's** account, as the loan transfer

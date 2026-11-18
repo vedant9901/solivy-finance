@@ -1,6 +1,6 @@
 {
   "name": "solivy-finance",
-  "version": "2.12.3",
+  "version": "2.12.4",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -12,6 +12,7 @@
     "check:source": "node scripts/check-source.cjs",
     "check:database-bridge": "node scripts/check-database-bridge.mjs",
     "check:security": "node scripts/check-security.cjs",
+    "check:license-modules": "node scripts/check-license-modules.cjs",
     "license:issue": "node scripts/license-tool.cjs issue",
     "license:keygen": "node scripts/license-tool.cjs keygen",
     "check:license": "node scripts/license-tool.cjs self-test",

@@ -1,3 +1,20 @@
+# SOLIVY Finance v2.12.4 — Release verification report
+
+**Status: RELEASE CANDIDATE — NOT PRODUCTION-READY.** v2.12.4 fixes an incomplete licence module
+catalogue: the documented `--features` list named 20 modules while the application enforces 26, so a
+licence that looked complete silently refused Money Out, inter-company transfers, Tally export,
+bank-statement import, secondary backup and party aliases — and the Licence Management screen did not
+list them. `lib/modules.ts` is now the single catalogue, `--features all` issues every module, an
+unknown module id is refused, and `check-license-modules.cjs` (13 invariants) fails the build if the
+two lists drift again. The gate is **not** weakened and no module is granted by this release:
+customers who should have the six need a re-issued token (`LICENSE-MODULES-v2.12.4.md`, evidence
+`docs/verification/test-run-2026-11-13-v2.12.4.txt`: typecheck clean, 200 offline with 15 GRN tests
+skipped for want of the sample PDFs, 59 online on PostgreSQL 16.15, 22 browser, 23 source-check
+scripts, licence tool self-test PASS). `next build`, `next lint`, Neon and Windows client activation
+remain **NOT VERIFIED**.
+
+---
+
 # SOLIVY Finance v2.12.3 — Release verification report
 
 **Status: RELEASE CANDIDATE — NOT PRODUCTION-READY.** v2.12.3 fixes the inter-company transfer

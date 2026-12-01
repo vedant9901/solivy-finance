@@ -1,6 +1,6 @@
 import { withPostgresSQLiteBridge } from '../../../lib/postgres-sqlite-bridge';
 import { NextResponse } from 'next/server';
-import { db, adminDb, sessionMode } from '../../../lib/db';
+import { db, adminDb, sessionMode, tableExists } from '../../../lib/db';
 import { companyWatermark, adminWatermark, etagFor, notModified, NOT_MODIFIED_HEADERS } from '../../../lib/data-version';
 import { effectiveDiscountRule } from '../../../lib/utils';
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,7 @@ export const dynamic = 'force-dynamic';
  *  - legacy TDS receivable "repair"  → GET/POST /api/admin/data-health (dry-run + audited apply)
  *  - cross-organization party mirror (?sync_parties=1) → POST /api/admin/data-health {action:'mirror_parties'}
  */
-const MODULES = ['core', 'parties', 'purchases', 'payments', 'ledger', 'receivables', 'accounts', 'account-history', 'money', 'funding', 'dashboard', 'legacy'] as const;
+const MODULES = ['core', 'parties', 'purchases', 'payments', 'ledger', 'receivables', 'accounts', 'account-history', 'movements', 'loans-given', 'money', 'funding', 'dashboard', 'legacy'] as const;
 type Module = typeof MODULES[number];
 void MODULES;
 
@@ -65,6 +65,8 @@ async function __bridge_GET(req: Request) {
       let documentSettings: any = {}; try { documentSettings = { commercial_bill_settings: JSON.parse(rawSettings?.commercial_bill_settings || '{}'), payment_advice_settings: JSON.parse(rawSettings?.payment_advice_settings || '{}') }; } catch {}
       out.users = isAdmin ? ad.prepare(`SELECT id,username,name,role,active,CASE WHEN lower(username)='admin' OR id=(SELECT id FROM admin_users WHERE role='ADMIN' ORDER BY id LIMIT 1) THEN 1 ELSE 0 END is_primary FROM admin_users ORDER BY username`).all() : [];
       out.companies = isAdmin ? ad.prepare('SELECT id,name,code,email,active FROM companies WHERE active=1 ORDER BY name').all() : ad.prepare('SELECT c.id,c.name,c.code,c.email,c.active,uc.can_live,uc.can_test FROM companies c JOIN user_companies uc ON uc.company_id=c.id JOIN admin_users u ON u.id=uc.user_id WHERE u.username=? AND u.active=1 AND c.active=1 ORDER BY c.name').all(currentUser);
+      // v2.13.1: every screen needs to know whether bank balances are tracked (Company Settings).
+      if (!legacy) out.bankTracking = rawSettings ? Number((rawSettings as any).track_bank_balances ?? 1) !== 0 : true;
       out.settings = can('settings') || can('document-settings') ? { ...(rawSettings || {}), ...documentSettings } : {};
       const stats = d.prepare(`SELECT (SELECT COUNT(*) FROM parties WHERE active=1) parties,(SELECT COALESCE(SUM(net_payable),0) FROM purchases WHERE status='POSTED') purchases,(SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='POSTED') payments`).get() as any;
       stats.opening = (d.prepare("SELECT COALESCE(SUM(CASE WHEN opening_balance_type='PAYABLE' THEN opening_balance ELSE -opening_balance END),0) v FROM parties").get() as any).v;
@@ -123,10 +125,16 @@ async function __bridge_GET(req: Request) {
 
     if (want('accounts')) out.accounts = (can('accounts') || can('money-out')) ? d.prepare(`SELECT a.*,a.opening_balance+COALESCE((SELECT SUM(CASE WHEN transaction_type='CREDIT' THEN amount ELSE -amount END) FROM account_transactions t WHERE t.account_id=a.id),0) balance FROM company_accounts a WHERE a.active=1 ORDER BY a.account_name`).all() : [];
     if (want('account-history')) {
-      out.accountMovements = can('account-movements') ? d.prepare(`SELECT m.*,fa.account_name from_account_name,ta.account_name to_account_name FROM account_movements m JOIN company_accounts fa ON fa.id=m.from_account_id LEFT JOIN company_accounts ta ON ta.id=m.to_account_id ORDER BY m.movement_date DESC,m.id DESC`).all() : [];
+      out.accountMovements = (can('account-movements') || can('money-out')) ? d.prepare(`SELECT m.*,fa.account_name from_account_name,ta.account_name to_account_name FROM account_movements m JOIN company_accounts fa ON fa.id=m.from_account_id LEFT JOIN company_accounts ta ON ta.id=m.to_account_id ORDER BY m.movement_date DESC,m.id DESC`).all() : [];
       out.accountTransactions = can('accounts') ? d.prepare(`SELECT t.*,a.account_name,a.account_type FROM account_transactions t JOIN company_accounts a ON a.id=t.account_id ORDER BY t.transaction_date DESC,t.id DESC`).all() : [];
     }
 
+    // v2.13.1: the Money Out & Transfers screen needs recent movements only — not every bank
+    // transaction ('account-history' returns all of them, unbounded). Explicit request only.
+    if (!legacy && requested.includes('movements') && !want('account-history')) out.accountMovements = (can('account-movements') || can('money-out')) ? d.prepare(`SELECT m.*,fa.account_name from_account_name,ta.account_name to_account_name FROM account_movements m JOIN company_accounts fa ON fa.id=m.from_account_id LEFT JOIN company_accounts ta ON ta.id=m.to_account_id ORDER BY m.movement_date DESC,m.id DESC LIMIT 500`).all() : [];
+    // v2.13.0: money this organization has lent, with outstanding principal from posted repayments.
+    // Requested explicitly only: the legacy (no `modules=`) payload stays exactly v2.6.30's.
+    if (!legacy && requested.includes('loans-given')) out.loansGiven = can('money-out') && tableExists(d, 'loans_given') ? (d.prepare(`SELECT l.*,a.account_name,COALESCE((SELECT SUM(r.principal_amount) FROM loan_given_repayments r WHERE r.loan_given_id=l.id AND r.status='POSTED'),0) principal_repaid,COALESCE((SELECT SUM(r.interest_amount) FROM loan_given_repayments r WHERE r.loan_given_id=l.id AND r.status='POSTED'),0) interest_received FROM loans_given l JOIN company_accounts a ON a.id=l.account_id ORDER BY l.loan_date DESC,l.id DESC LIMIT 500`).all() as any[]).map((l) => ({ ...l, outstanding_principal: l.status === 'POSTED' ? Math.max(0, Math.round((Number(l.principal_amount) - Number(l.principal_repaid)) * 100) / 100) : 0 })) : [];
     if (want('money')) {
       out.moneyIn = (can('money-in') || can('money-out')) ? d.prepare(`SELECT m.*,p.name party_name,a.account_name FROM money_in m LEFT JOIN parties p ON p.id=m.party_id JOIN company_accounts a ON a.id=m.account_id ORDER BY m.receipt_date DESC,m.id DESC`).all() : [];
       const moneyOut = (can('money-in') || can('funding') || can('money-out')) ? d.prepare(`SELECT o.*,p.name party_name,l.loan_no,l.lender_name,a.account_name FROM money_out o LEFT JOIN parties p ON p.id=o.party_id LEFT JOIN funding_loans l ON l.id=o.loan_id JOIN company_accounts a ON a.id=o.account_id ORDER BY o.payment_date DESC,o.id DESC`).all() as any[] : [];

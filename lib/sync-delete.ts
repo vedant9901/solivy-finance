@@ -28,7 +28,7 @@ export type DeleteGuard = { ok: true } | { ok: false; code: string; message: str
 export const RESOLUTION_LOG_DDL = `CREATE TABLE IF NOT EXISTS sync_resolution_log (resolution_id TEXT PRIMARY KEY, table_name TEXT NOT NULL, pk_json TEXT NOT NULL, action TEXT NOT NULL, before_json TEXT, after_json TEXT, device_id TEXT, resolved_at TEXT DEFAULT CURRENT_TIMESTAMP)`;
 
 /** Financial tables whose POSTED rows must be reversed, never deleted. */
-const POSTED_GUARD_TABLES = new Set(['purchases', 'payments', 'money_in', 'money_out', 'receipts', 'interest_payments', 'sales', 'financing_receivables', 'account_movements', 'funding_loans']);
+const POSTED_GUARD_TABLES = new Set(['purchases', 'payments', 'money_in', 'money_out', 'receipts', 'interest_payments', 'sales', 'financing_receivables', 'account_movements', 'funding_loans', 'loans_given', 'loan_given_repayments']);
 
 export function ensureResolutionLog(d: any) { d.exec(RESOLUTION_LOG_DDL); }
 

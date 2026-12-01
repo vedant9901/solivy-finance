@@ -54,7 +54,7 @@ export const API_ACCESS: Record<string, MethodMap> = {
   '/api/party-aliases': { GET: R, POST: W, PUT: W, DELETE: W },
   '/api/payment-advice': { GET: R },
   '/api/profile': { GET: R, POST: W },
-  '/api/purchase-bill': { GET: R },
+  '/api/purchase-bill': { GET: R, POST: W },
   '/api/receivables': { GET: R, POST: W, PUT: W },
   '/api/reports': { GET: R, POST: W },
   '/api/reports/group': { GET: R },
@@ -77,6 +77,7 @@ export const API_ACCESS: Record<string, MethodMap> = {
   '/api/login': { POST: W },               // session issue, login throttle, failure counters
   '/api/money-in': { POST: W },
   '/api/money-out': { POST: W },
+  '/api/loans-given': { GET: R, POST: W },
   '/api/money-out/reverse': { POST: W },
   '/api/parties': { POST: W },
   '/api/parties-delete': { POST: W },

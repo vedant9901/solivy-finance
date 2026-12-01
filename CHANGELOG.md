@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.13.3 — 2026-12-01 (final verification build)
+- **Record-only mode** (Company Settings → Track bank & cash balances = off) now hides the bank/cash
+  account picker on Vendor Payments, Money In, Money Out and Interest Paid; the server already posts
+  these to the *Records (bank not tracked)* account. Bank Reconciliation stays hidden. Asserted in the
+  browser suite, including that the pickers return when tracking is switched back on.
+- Fixed v2.13.2's receivable-edit tests, which had never run: their purchase lacked the required
+  truck number. The admin receivable edit itself was correct and now passes (2/2).
+- No schema change, no posting rule change.
+
+## 2.13.2 — 2026-12-01
+- **Admin can set or change a paid purchase's receivable** (party, days, due date, notes) — e.g. when
+  the receivable was left blank at entry. The purchase stays locked; the vendor payable, payments,
+  allocations, TDS and vendor ledger are not touched. Amounts come from the stored purchase, never
+  the request. Once receipts exist the receivable party is locked (days/notes still editable).
+  Non-admins: refused on paid purchases. Every change audited (`PURCHASE_RECEIVABLE`, before/after).
+- Purchase list: on a paid purchase, admins get **Receivable** (dialog) instead of a full Edit that
+  could only fail; others see **Locked** with the reason.
+
+## 2.13.1 — 2026-11-20
+Details in `docs/history/FIXES-AND-POLISH-v2.13.1.md`. Schema v31.
+- Fixed `no such table: document_overrides` (v2.13.0 tables never reached existing databases).
+- Fixed blank "Realised profit" dashboard card; INR paise always two decimals; Docker image now ships `vendor/` (OCR).
+- Company setting **Track bank & cash balances** (record-only mode).
+- Loans Given: own menu entry, searchable party picker. Money Out screen payload 607,844 → 251 bytes (measured).
+- Menu regrouped by business process; debug IDs removed; proper icons and segmented control.
+- Root cleaned (history → `docs/history/`); `npm run release` builds a verified 194-file CUSTOMER package and a SOURCE package.
+
+## 2.13.0 — 2026-11-19 (Money Out & Transfers, Loan Given, editable bill values, advice templates)
+Details in `MONEY-OUT-LOANS-BILLS-v2.13.0.md`. No existing posting rule or `purchaseCalc` changed.
+- Withdrawal and Withdrawal / Transfer merged into **Money Out & Transfers** (six options).
+- **Loan Given**: lend to a party or another organization; repayments split principal/interest;
+  reversal with compensating entries; inter-company creates the matching Money In; vendor ledger untouched.
+- **Bill values**: commercial/third-party bills can print a different rate, weight, description,
+  date etc. than the purchase, stored per document and audited; the purchase is never changed.
+- **Payment advice templates**: the five templates, preview and preferences; Classic unchanged and default.
+- Menu groups and entries renamed consistently.
+- `/api/money-out` declares the inter-company destination file to the online bridge.
+
 ## 2.12.4 — 2026-11-13 (the licence module list was incomplete)
 Built on v2.12.3. No schema change, no new API route, no new network call, no sync change, no change
 to any financial calculation, and the licence gate is unchanged. Details in

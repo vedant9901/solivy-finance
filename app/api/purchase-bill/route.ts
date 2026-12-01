@@ -6,6 +6,7 @@ import jsPDF from 'jspdf';
 import { billDeductions, buildBillModel } from '../../../lib/documents/bill-model';
 import { renderBillTemplate, isTemplate } from '../../../lib/documents/templates';
 import { resolveDocumentPreference, sanitizeTheme } from '../../../lib/documents/preferences';
+import { applyOverrides, loadOverrides, sanitizeOverrides } from '../../../lib/documents/bill-overrides';
 
 const clean=(v:any)=>String(v??'').trim();
 const money=(v:any)=>Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -36,7 +37,8 @@ async function __bridge_GET(req:Request){
   if(!id)throw Error('Purchase id is required');
 
   const d=db(mode,companyId);
-  const row=d.prepare(`SELECT p.*,x.name party_name,x.address,x.contact,x.gst,x.pan,br.name broker_party_name,br.contact broker_contact,br.email broker_email,b.bank_name,b.account_holder,b.account_number,b.ifsc,b.branch
+  if(u.searchParams.get('overrides_of')==='1'){const kind=billType==='third-party'?'third-party':'commercial';return NextResponse.json({overrides:loadOverrides(d,id,kind,thirdPartyId)});}
+  let row=d.prepare(`SELECT p.*,x.name party_name,x.address,x.contact,x.gst,x.pan,br.name broker_party_name,br.contact broker_contact,br.email broker_email,b.bank_name,b.account_holder,b.account_number,b.ifsc,b.branch
     FROM purchases p JOIN parties x ON x.id=p.party_id LEFT JOIN parties br ON br.id=p.broker_party_id
     LEFT JOIN bank_accounts b ON b.id=(SELECT id FROM bank_accounts WHERE party_id=x.id ORDER BY is_primary DESC,id LIMIT 1)
     WHERE p.id=?`).get(id) as any;
@@ -65,6 +67,13 @@ async function __bridge_GET(req:Request){
     : (legacyCombined !== undefined ? !!legacyCombined : billType === 'third-party');
 
   const kind=billType==='third-party'?'third-party':'commercial';
+  // v2.13.0: values this one document prints differently from the purchase (stored per document;
+  // the purchase itself is never changed). A preview may try unsaved values; a download never does.
+  {
+    let ov=loadOverrides(d,id,kind,thirdPartyId);
+    if(u.searchParams.get('preview')==='1'&&u.searchParams.get('overrides')){try{ov=sanitizeOverrides(JSON.parse(String(u.searchParams.get('overrides'))))}catch(e:any){throw Error(e?.message||'Invalid bill values.')}}
+    if(u.searchParams.get('original')!=='1'){const dq=Number((d.prepare('SELECT discount_after_quality v FROM company_settings WHERE id=1').get() as any)?.v??1);row=applyOverrides(row,ov,dq).row;}
+  }
   const pref=resolveDocumentPreference(d,String(req.headers.get('x-aksh-user')||''),kind);
   const requestedTemplate=u.searchParams.get('template');
   const template=requestedTemplate&&isTemplate(requestedTemplate)?requestedTemplate:pref.template_id;
@@ -270,7 +279,35 @@ async function __bridge_GET(req:Request){
  }catch(e:any){return NextResponse.json({error:e?.message||'Unable to generate commercial bill'},{status:500});}
 }
 
+/**
+ * v2.13.0: save or clear the values one bill prints differently from its purchase.
+ * {action:'save-overrides'|'clear-overrides', id, bill_type:'purchase'|'third-party', third_party_id?, overrides}
+ */
+async function __bridge_POST(req:Request){
+ try{
+  const x=await req.json();const mode=sessionMode(req);const companyId=Number(req.headers.get('x-aksh-company-id')||1);const d=db(mode,companyId);
+  const id=Number(x.id||0);const kind=x.bill_type==='third-party'?'third-party':'commercial';const tp=kind==='third-party'?Number(x.third_party_id||0):0;
+  const p=d.prepare('SELECT id,status,sample_no FROM purchases WHERE id=?').get(id) as any;
+  if(!p)throw Error('Purchase not found');
+  if(String(p.status||'').toUpperCase()==='REVERSED')throw Error('A reversed purchase cannot be billed.');
+  if(kind==='third-party'&&!d.prepare('SELECT 1 FROM third_parties WHERE id=? AND active=1').get(tp))throw Error('Third party not found');
+  const who=String(req.headers.get('x-aksh-user')||'unknown');
+  const before=loadOverrides(d,id,kind,tp);
+  if(x.action==='clear-overrides'){
+   d.prepare('DELETE FROM document_overrides WHERE purchase_id=? AND doc_type=? AND third_party_id=?').run(id,kind,tp);
+   try{d.prepare('INSERT INTO audit_logs(username,action,entity,entity_id,details) VALUES(?,?,?,?,?)').run(who,'CLEAR','BILL_OVERRIDES',id,JSON.stringify({sampleNo:p.sample_no,kind,thirdPartyId:tp,before}))}catch{}
+   return NextResponse.json({ok:true,overrides:{}});
+  }
+  if(x.action!=='save-overrides')throw Error('Unknown action.');
+  const ov=sanitizeOverrides(x.overrides);
+  d.prepare(`INSERT INTO document_overrides(purchase_id,doc_type,third_party_id,overrides,updated_by,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(purchase_id,doc_type,third_party_id) DO UPDATE SET overrides=excluded.overrides,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`).run(id,kind,tp,JSON.stringify(ov),who);
+  try{d.prepare('INSERT INTO audit_logs(username,action,entity,entity_id,details) VALUES(?,?,?,?,?)').run(who,'UPDATE','BILL_OVERRIDES',id,JSON.stringify({sampleNo:p.sample_no,kind,thirdPartyId:tp,before,after:ov}))}catch{}
+  return NextResponse.json({ok:true,overrides:ov});
+ }catch(e:any){return NextResponse.json({error:e?.message||'Could not save the bill values.'},{status:400})}
+}
 export const runtime = 'nodejs';
+const __wrapped_POST = withPostgresSQLiteBridge(__bridge_POST);
+export async function POST(req: Request) { return __wrapped_POST(req); }
 
 const __wrapped_GET = withPostgresSQLiteBridge(__bridge_GET);
 export async function GET(req: Request) { return __wrapped_GET(req); }

@@ -56,6 +56,47 @@ async function __bridge_POST(req:Request){
   }catch(e:any){const msg=String(e?.message||e);return NextResponse.json({error:msg.includes('UNIQUE constraint failed: purchases.sample_no')?'Sample number already exists. Enter a unique sample number or leave it blank to generate one automatically.':msg},{status:400});}
 }
 
+/**
+ * v2.13.2 — update only the receivable side of a purchase: who owes you, in how many days.
+ *
+ * The receivable is its own record (financing_receivables), separate from the vendor payable the
+ * payments settle, so changing it touches no payment, allocation, TDS or vendor-ledger entry. That
+ * is why it is allowed after payments are allocated — by an ADMIN only. Amounts are never taken
+ * from the request: they are derived from the stored purchase with the same formula as a normal
+ * save. Once receipts are recorded against the receivable its party cannot change (the receipts
+ * belong to that customer); the due days, due date and notes still can. Every change is audited.
+ */
+function receivableOnly(req:Request,d:any,p:any,x:any,paid:boolean){
+  const role=String(req.headers.get('x-aksh-role')||''), who=String(req.headers.get('x-aksh-user')||'unknown');
+  if(paid&&role!=='ADMIN') return NextResponse.json({error:'Payments are allocated to this purchase. Only an admin can update its receivable.'},{status:403});
+  const before=d.prepare('SELECT * FROM financing_receivables WHERE purchase_id=?').get(p.id) as any;
+  const partyId=Number(x.receivable_party_id||0);
+  const days=Math.max(0,Math.floor(n(x.receivable_due_days)));
+  if(x.receivable_due_date&&!/^\d{4}-\d{2}-\d{2}$/.test(String(x.receivable_due_date))) throw Error('Receivable due date is not a valid date.');
+  const due=String(x.receivable_due_date||'')||dueDate(p.purchase_date,days);
+  if(due<String(p.purchase_date)) throw Error('The receivable cannot fall due before the purchase date.');
+  const notes=String(x.receivable_notes??before?.notes??'').slice(0,500);
+  const received=Number(before?.received_amount||0)>0;
+  if(received&&partyId!==Number(before.party_id)) throw Error('Receipts are already recorded against this receivable, so its party cannot change. Reverse those receipts first; the due days, due date and notes can still be updated.');
+  if(!partyId){
+    if(!before) return NextResponse.json({ok:true,id:p.id,receivable:null,message:'No receivable to change.'});
+    d.transaction(()=>{d.prepare('DELETE FROM financing_receivables WHERE id=?').run(before.id);audit(d,who,p.id,{sampleNo:p.sample_no,before,after:null,paid});})();
+    return NextResponse.json({ok:true,id:p.id,receivable:null,message:`Receivable removed from ${p.sample_no}.`});
+  }
+  ensureParty(d,partyId);
+  // Derived from the stored purchase, exactly as a full save derives it.
+  const cost=n(p.net_payable), disc=n(p.discount_amount), other=n(p.other_charges);
+  const values=[partyId,p.invoice_no||p.sample_no,p.purchase_date,cost,disc,other,cost+disc+other,days,due,notes];
+  d.transaction(()=>{
+    if(before) d.prepare('UPDATE financing_receivables SET party_id=?,bill_no=?,bill_date=?,cost_amount=?,discount_amount=?,other_charges_profit=?,receivable_amount=?,due_days=?,due_date=?,notes=? WHERE purchase_id=?').run(...values,p.id);
+    else d.prepare('INSERT INTO financing_receivables(purchase_id,party_id,bill_no,bill_date,cost_amount,discount_amount,other_charges_profit,receivable_amount,due_days,due_date,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(p.id,...values);
+    audit(d,who,p.id,{sampleNo:p.sample_no,before:before?{party_id:before.party_id,due_days:before.due_days,due_date:before.due_date,notes:before.notes}:null,after:{party_id:partyId,due_days:days,due_date:due,notes},paid});
+  })();
+  const after=d.prepare('SELECT r.*,x.name party_name FROM financing_receivables r JOIN parties x ON x.id=r.party_id WHERE r.purchase_id=?').get(p.id) as any;
+  return NextResponse.json({ok:true,id:p.id,receivable:after,message:`Receivable for ${p.sample_no} updated: ${after.party_name}, due ${after.due_date}.`});
+}
+function audit(d:any,who:string,id:number,details:any){try{d.prepare('INSERT INTO audit_logs(username,action,entity,entity_id,details) VALUES(?,?,?,?,?)').run(who,'UPDATE','PURCHASE_RECEIVABLE',id,JSON.stringify(details))}catch{}}
+
 async function __bridge_PUT(req:Request){
   try{
     const x=await req.json(); const d=db(sessionMode(req), Number(req.headers.get('x-aksh-company-id')||x.company_id||1)); const id=Number(x.id);
@@ -63,7 +104,8 @@ async function __bridge_PUT(req:Request){
     if(!p) throw Error('Purchase not found');
     if(String(p.status||'').toUpperCase()==='REVERSED') throw Error('Reversed purchase/sample entries cannot be edited.');
     const alloc=d.prepare('SELECT COUNT(*) c FROM payment_allocations WHERE purchase_id=?').get(id) as any;
-    if(Number(alloc?.c||0)>0) throw Error('This purchase has payments allocated. Reverse/correct the payment first before editing.');
+    if(x.receivable_only===true) return receivableOnly(req,d,p,x,Number(alloc?.c||0)>0);
+    if(Number(alloc?.c||0)>0) throw Error('This purchase has payments allocated. Reverse/correct the payment first before editing. An admin can still update the receivable (party, days, due date).');
     const existingReceivable=d.prepare('SELECT * FROM financing_receivables WHERE purchase_id=?').get(id) as any;
     if(existingReceivable && Number(existingReceivable.received_amount||0)>0) throw Error('This purchase has a receivable with receipts recorded. Editing is blocked to protect receipt, TDS and bank history. Reverse/correct the receipt through a controlled process first.');
     if(!String(x.sample_no||'').trim()||!String(x.purchase_date||'').trim()||n(x.net_weight)<=0||n(x.rate)<=0) throw Error('Sample number, purchase date, net weight and rate are required when editing.');

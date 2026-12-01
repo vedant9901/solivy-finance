@@ -1,4 +1,5 @@
 import { withPostgresSQLiteBridge } from '../../../lib/postgres-sqlite-bridge';
+import { tracksBank, recordAccount, balanceAllows, fillAccounts } from '../../../lib/bank-tracking';
 import { sessionMode } from '../../../lib/db';
 import { NextResponse } from 'next/server';
 import { adminDb, db } from '../../../lib/db';
@@ -10,6 +11,7 @@ async function __bridge_POST(req: Request) {
     const mode = sessionMode(req);
     const companyId = Number(req.headers.get('x-aksh-company-id') || x.company_id || 1);
     const d = db(mode, companyId);
+    fillAccounts(d, x, ['account_id']);
     const destinationCompanyId = Number(x.destination_company_id || 0);
     const destinationAccountId = Number(x.destination_account_id || 0);
     if (x.destination_company_id && (!Number.isSafeInteger(destinationCompanyId) || destinationCompanyId <= 0)) throw new Error('Select a valid destination organization.');
@@ -107,5 +109,8 @@ async function __bridge_POST(req: Request) {
 }
 
 export const runtime = 'nodejs';
-const __wrapped_POST = withPostgresSQLiteBridge(__bridge_POST);
+/** v2.13.0: an inter-company Money Out writes the destination organization's file too; declare
+ * exactly that one so the online bridge loads it (the transfers route needed the same, v2.12.3). */
+const destinationFile = async (req: Request) => { if (req.method !== 'POST') return []; try { const b = await req.clone().json(); const v = Number(b?.destination_company_id || 0); const m = req.headers.get('x-aksh-mode') === 'TEST' ? 'TEST' : 'LIVE'; return Number.isSafeInteger(v) && v > 0 ? [{ id: v, mode: m as 'LIVE' | 'TEST' }] : []; } catch { return []; } };
+const __wrapped_POST = withPostgresSQLiteBridge(__bridge_POST, { extraFiles: destinationFile });
 export async function POST(req: Request) { return __wrapped_POST(req); }

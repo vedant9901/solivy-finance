@@ -1,6 +1,6 @@
 {
   "name": "solivy-finance",
-  "version": "2.12.4",
+  "version": "2.13.3",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -45,7 +45,8 @@
     "check:release-package": "node scripts/check-release-package.mjs",
     "check:clone": "node scripts/check-clone-dashboard.cjs",
     "check:grn": "node scripts/check-grn.cjs",
-    "check:payment-advice": "node scripts/check-payment-advice.cjs"
+    "check:payment-advice": "node scripts/check-payment-advice.cjs",
+    "release": "node scripts/build-release.mjs"
   },
   "dependencies": {
     "better-sqlite3": "12.4.1",

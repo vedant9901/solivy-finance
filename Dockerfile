@@ -15,6 +15,8 @@ ENV NODE_ENV=production
 ENV FINANCE_DATA_DIR=/data
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
+# The bundled OCR runtime (scanned GRN reading) is loaded from vendor/ at run time.
+COPY --from=builder /app/vendor ./vendor
 COPY --from=builder /app/package*.json ./
 # v2.8.2: the runtime stage previously copied neither of these. `npm run start` is
 # `node scripts/ensure-local-secret.cjs && next start`, so the image failed to start at all with

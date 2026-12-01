@@ -14,3 +14,4 @@ customer-license.txt
 # test / bench artefacts
 /tmp-*
 *.bench.tmp.json
+release/

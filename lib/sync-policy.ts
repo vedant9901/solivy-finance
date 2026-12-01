@@ -8,7 +8,7 @@
 export const FINANCIAL_SYNC_TABLES = new Set([
   'purchases', 'payments', 'payment_allocations', 'account_transactions', 'financing_receivables', 'tds_credit_entries',
   'money_in', 'money_out', 'interest_payments', 'sales', 'ledger', 'funding_loans', 'funding_schedule', 'funding_loan_transfers',
-  'account_movements', 'company_accounts', 'inventory_lots', 'saudas', 'sauda_allocations', 'bank_matches', 'bank_statement_rows', 'budgets',
+  'account_movements', 'company_accounts', 'inventory_lots', 'saudas', 'sauda_allocations', 'bank_matches', 'bank_statement_rows', 'budgets', 'loans_given', 'loan_given_repayments',
 ]);
 
 export function financialConflictError(table: string, primaryKey: any, base: any, current: any, incoming: any, fieldConflicts: Array<{ field: string }>) {

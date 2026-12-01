@@ -6,13 +6,14 @@ type Tpl = { id: string; name: string; description: string };
 const ACCENTS = ['#0f766e', '#1d4ed8', '#7c3aed', '#b45309', '#be123c', '#334155'];
 
 export default function DocumentTemplatesPanel() {
-  const [cfg, setCfg] = useState<any>(null); const [docType, setDocType] = useState<'commercial' | 'third-party'>('commercial');
+  const [cfg, setCfg] = useState<any>(null); const [docType, setDocType] = useState<'commercial' | 'third-party' | 'payment-advice'>('commercial');
   const [tpl, setTpl] = useState('classic'); const [accent, setAccent] = useState('#0f766e'); const [font, setFont] = useState('helvetica'); const [density, setDensity] = useState('normal');
   const [scope, setScope] = useState<'user' | 'company'>('user'); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   const load = () => fetch('/api/document-templates', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.error) throw new Error(j.error); setCfg(j); }).catch((e) => setMsg(e.message));
   useEffect(() => { load(); }, []);
   useEffect(() => { const p = cfg?.preferences?.[docType]; if (p) { setTpl(p.template_id); setAccent(p.theme?.accent || '#0f766e'); setFont(p.theme?.font || 'helvetica'); setDensity(p.theme?.density || 'normal'); } }, [cfg, docType]);
   const previewUrl = useMemo(() => {
+    if (docType === 'payment-advice') { if (!cfg?.sample_payment) return ''; return `/api/payment-advice?${new URLSearchParams({ id: String(cfg.sample_payment.id), template: tpl, preview: '1', accent, font, density }).toString()}`; }
     if (!cfg?.sample_purchase) return '';
     const q = new URLSearchParams({ id: String(cfg.sample_purchase.id), template: tpl, preview: '1', accent, font, density, bill_type: docType === 'third-party' ? 'third-party' : 'purchase' });
     if (docType === 'third-party' && cfg.sample_third_party) q.set('third_party_id', String(cfg.sample_third_party.id));
@@ -26,7 +27,7 @@ export default function DocumentTemplatesPanel() {
   if (!cfg) return <div className="card p-4 text-sm muted">{msg || 'Loading bill templates…'}</div>;
   return (<div className="card grid gap-4 p-4 sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold">Bill templates</h2><p className="muted text-sm">Choose a layout and theme. Every template prints the same figures; only presentation changes.</p></div>
-      <div className="flex gap-1 rounded-lg border border-slate-200 p-1 text-xs">{(['commercial', 'third-party'] as const).map((t) => <button key={t} type="button" aria-pressed={docType === t} className={`rounded px-2 py-1 ${docType === t ? 'bg-slate-900 text-white' : ''}`} onClick={() => setDocType(t)}>{t === 'commercial' ? 'Commercial bill' : 'Third-party bill'}</button>)}</div></div>
+      <div className="flex gap-1 rounded-lg border border-slate-200 p-1 text-xs">{(['commercial', 'third-party', 'payment-advice'] as const).map((t) => <button key={t} type="button" aria-pressed={docType === t} className={`rounded px-2 py-1 ${docType === t ? 'bg-slate-900 text-white' : ''}`} onClick={() => setDocType(t)}>{t === 'commercial' ? 'Commercial bill' : t === 'third-party' ? 'Third-party bill' : 'Payment advice'}</button>)}</div></div>
     <div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
       <div className="grid content-start gap-3">
         <div className="grid gap-2" role="radiogroup" aria-label="Template">{cfg.templates.map((t: Tpl) => <label key={t.id} className={`flex cursor-pointer gap-2 rounded-lg border p-3 ${tpl === t.id ? 'border-teal-600 bg-teal-50' : 'border-slate-200'}`}><input type="radio" name="tpl" checked={tpl === t.id} onChange={() => setTpl(t.id)} /><span><span className="block font-semibold">{t.name}</span><span className="muted block text-xs">{t.description}</span></span></label>)}</div>

@@ -1,4 +1,5 @@
 import { withPostgresSQLiteBridge } from '../../../lib/postgres-sqlite-bridge';
+import { tracksBank, recordAccount, balanceAllows, fillAccounts } from '../../../lib/bank-tracking';
 import { sessionMode } from '../../../lib/db';
 import { NextResponse } from 'next/server';
 import { db, Mode } from '../../../lib/db';
@@ -46,7 +47,7 @@ async function __bridge_POST(req:Request){
     if(!from) throw Error('Source account not found or inactive.');
     const fromBalance=balance(d,fromId);
     if(fromBalance===null) throw Error('Unable to calculate source account balance.');
-    if(fromBalance<amount) throw Error(`Insufficient balance in selected account. Available ₹${fromBalance.toLocaleString('en-IN')}`);
+    if(!balanceAllows(d,fromBalance,amount)) throw Error(`Insufficient balance in selected account. Available ₹${fromBalance.toLocaleString('en-IN')}`);
     let to:any=null;
     if(type==='TRANSFER'){
       to=d.prepare('SELECT * FROM company_accounts WHERE id=? AND active=1').get(toId) as any;

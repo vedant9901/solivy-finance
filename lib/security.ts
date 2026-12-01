@@ -133,11 +133,11 @@ export function authorizeRequest(req: NextRequest, role: string, session?: any) 
   // Server-side menu entitlement checks. UI locks are only presentation; APIs enforce the same module IDs.
   if (role !== 'ADMIN') {
     const moduleRules: Array<[string, string[]]> = [
-      ['/api/accounts', ['accounts']], ['/api/account-movements', ['account-movements']],
+      ['/api/accounts', ['accounts']], ['/api/account-movements', ['account-movements', 'money-out']],
       ['/api/parties', ['parties']], ['/api/third-parties', ['parties']], ['/api/parties-delete', ['parties']], ['/api/party-aliases', ['party-aliases','parties']],
       ['/api/purchases', ['purchase']], ['/api/purchase-bill', ['purchase']],
       ['/api/payments', ['payments']], ['/api/payment-advice', ['payments']],
-      ['/api/money-in', ['money-in']], ['/api/money-out', ['money-out']], ['/api/intercompany-targets', ['money-out']], ['/api/receipts', ['money-in']], ['/api/sales', ['receivables']],
+      ['/api/money-in', ['money-in']], ['/api/money-out', ['money-out']], ['/api/loans-given', ['money-out']], ['/api/intercompany-targets', ['money-out']], ['/api/receipts', ['money-in']], ['/api/sales', ['receivables']],
       ['/api/interest-payments', ['interest']], ['/api/funding', ['funding']],
       ['/api/import-finance', ['import']], ['/api/export/ledger', ['ledger']],
       ['/api/receivables', ['receivables']], ['/api/bank', ['bank']],

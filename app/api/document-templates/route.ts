@@ -10,14 +10,15 @@ import { resolveDocumentPreference, sanitizeTheme, type DocType } from '../../..
  * GET  → templates, effective preference per document type, sample purchase for live preview.
  * POST {doc_type, template_id, theme?, scope:'user'|'company'} — company scope needs admin or Document Settings.
  */
-const DOC_TYPES: DocType[] = ['commercial', 'third-party'];
+const DOC_TYPES: DocType[] = ['commercial', 'third-party', 'payment-advice'];
 function canCompany(req: Request) { if (req.headers.get('x-aksh-role') === 'ADMIN') return true; try { return JSON.parse(req.headers.get('x-aksh-menu') || '[]').includes('document-settings'); } catch { return false; } }
 
 async function getHandler(req: Request) {
   const d = db(sessionMode(req), Number(req.headers.get('x-aksh-company-id') || 1)); const user = String(req.headers.get('x-aksh-user') || '');
   const sample = d.prepare("SELECT id, sample_no FROM purchases WHERE status='POSTED' ORDER BY id DESC LIMIT 1").get() as any;
   const thirdParty = d.prepare('SELECT id, name FROM third_parties WHERE active=1 ORDER BY id LIMIT 1').get() as any;
-  return NextResponse.json({ templates: TEMPLATES, preferences: Object.fromEntries(DOC_TYPES.map((t) => [t, resolveDocumentPreference(d, user, t)])), sample_purchase: sample || null, sample_third_party: thirdParty || null, can_set_company: canCompany(req) });
+  const payment = d.prepare("SELECT id, payment_no FROM payments WHERE status='POSTED' ORDER BY id DESC LIMIT 1").get() as any;
+  return NextResponse.json({ templates: TEMPLATES, preferences: Object.fromEntries(DOC_TYPES.map((t) => [t, resolveDocumentPreference(d, user, t)])), sample_purchase: sample || null, sample_third_party: thirdParty || null, sample_payment: payment || null, can_set_company: canCompany(req) });
 }
 async function postHandler(req: Request) {
   try {

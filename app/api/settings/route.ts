@@ -12,7 +12,7 @@ async function __bridge_POST(req:Request){try{
  const sequenceMatches=currentBills.every((r:any,i:number)=>Number(r.bill_number)===requestedStart+i+1);
  const renumber=oldStart!==requestedStart||!sequenceMatches;
  const apply=d.transaction(()=>{
-   d.prepare('UPDATE company_settings SET entity_name=?,tan=?,deductor_type=?,preceding_turnover=?,purchase_bill_start_after=?,discount_after_quality=?,tds_auto=1,updated_at=CURRENT_TIMESTAMP WHERE id=1').run(x.entity_name||'SOLIVY',x.tan||'',x.deductor_type||'COMPANY',Number(x.preceding_turnover||0),requestedStart,Number(x.discount_after_quality??1)===1?1:0);
+   d.prepare('UPDATE company_settings SET entity_name=?,tan=?,deductor_type=?,preceding_turnover=?,purchase_bill_start_after=?,discount_after_quality=?,track_bank_balances=?,tds_auto=1,updated_at=CURRENT_TIMESTAMP WHERE id=1').run(x.entity_name||'SOLIVY',x.tan||'',x.deductor_type||'COMPANY',Number(x.preceding_turnover||0),requestedStart,Number(x.discount_after_quality??1)===1?1:0,Number(x.track_bank_balances??1)===0?0:1);
    let changed=0;
    if(renumber){
      const rows=d.prepare('SELECT id,bill_number FROM purchases ORDER BY id ASC').all() as any[];

@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS import_batches (id INTEGER PRIMARY KEY AUTOINCREMENT,
   const purchaseColumns = new Set((d.pragma('table_info(purchases)') as any[]).map((c:any)=>String(c.name)));
   if (!purchaseColumns.has('truck_number')) d.exec("ALTER TABLE purchases ADD COLUMN truck_number TEXT NOT NULL DEFAULT ''");
   if (!companySettingColumns.has('discount_after_quality')) d.exec('ALTER TABLE company_settings ADD COLUMN discount_after_quality INTEGER NOT NULL DEFAULT 1');
+  // v2.13.1: record-only companies keep transactions without tracking bank/cash balances.
+  if (!companySettingColumns.has('track_bank_balances')) d.exec('ALTER TABLE company_settings ADD COLUMN track_bank_balances INTEGER NOT NULL DEFAULT 1');
   // v2.8.0: the discount base a purchase was saved with, so the register and the purchase form
   // always show the same figure after the company setting changes. NULL on legacy rows, which are
   // read with lib/utils.ts effectiveDiscountRule instead. No stored amount is modified.
@@ -247,7 +249,9 @@ function openDb(file:string){
 }
 
 /** Schema version for company/admin SQLite files. Bump when ensureSchema/applyV27Schema change. */
-export const SCHEMA_VERSION = 30;
+/** v31 (v2.13.1): loans_given, loan_given_repayments, document_overrides — v2.13.0 added them
+ * without a bump, so databases already at v30 never received them ("no such table"). */
+export const SCHEMA_VERSION = 31;
 type BridgeScope = { allowed: Set<string>; allowCreate: boolean; created: Set<string> };
 let bridgeScope: BridgeScope | null = null;
 /** Set by the PostgreSQL bridge: only these files may be opened during the current request. */
@@ -289,6 +293,10 @@ function applyV27Schema(d: Database.Database) {
   CREATE TABLE IF NOT EXISTS idempotency_keys (idem_key TEXT PRIMARY KEY, route TEXT NOT NULL, username TEXT NOT NULL, request_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING', response_status INTEGER, response_body TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT);
   CREATE TABLE IF NOT EXISTS budgets (id INTEGER PRIMARY KEY AUTOINCREMENT, fiscal_year TEXT NOT NULL, account_code TEXT NOT NULL, month TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0, notes TEXT DEFAULT '', updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(fiscal_year, account_code, month));
   CREATE TABLE IF NOT EXISTS report_favorites (username TEXT NOT NULL, report_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(username, report_id));
+  CREATE TABLE IF NOT EXISTS loans_given (id INTEGER PRIMARY KEY AUTOINCREMENT, loan_no TEXT UNIQUE NOT NULL, loan_date TEXT NOT NULL, borrower_type TEXT NOT NULL CHECK(borrower_type IN ('PARTY','INTERCOMPANY')), party_id INTEGER REFERENCES parties(id), destination_company_id INTEGER, destination_account_id INTEGER, destination_receipt_id INTEGER, borrower_name TEXT NOT NULL DEFAULT '', account_id INTEGER NOT NULL REFERENCES company_accounts(id), principal_amount REAL NOT NULL CHECK(principal_amount > 0), interest_rate REAL NOT NULL DEFAULT 0, due_date TEXT DEFAULT '', reference_no TEXT DEFAULT '', narration TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'POSTED', created_by TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS loan_given_repayments (id INTEGER PRIMARY KEY AUTOINCREMENT, repayment_no TEXT UNIQUE NOT NULL, loan_given_id INTEGER NOT NULL REFERENCES loans_given(id), repayment_date TEXT NOT NULL, account_id INTEGER NOT NULL REFERENCES company_accounts(id), principal_amount REAL NOT NULL DEFAULT 0, interest_amount REAL NOT NULL DEFAULT 0, reference_no TEXT DEFAULT '', narration TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'POSTED', created_by TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE INDEX IF NOT EXISTS idx_loan_given_repay ON loan_given_repayments(loan_given_id, status);
+  CREATE TABLE IF NOT EXISTS document_overrides (id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id INTEGER NOT NULL REFERENCES purchases(id), doc_type TEXT NOT NULL, third_party_id INTEGER NOT NULL DEFAULT 0, overrides TEXT NOT NULL DEFAULT '{}', updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(purchase_id, doc_type, third_party_id));
   CREATE TABLE IF NOT EXISTS document_preferences (scope TEXT NOT NULL, doc_type TEXT NOT NULL, template_id TEXT NOT NULL DEFAULT 'classic', theme TEXT NOT NULL DEFAULT '{}', updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(scope, doc_type));
   CREATE INDEX IF NOT EXISTS idx_purchases_party_status ON purchases(party_id, status, purchase_date);
   CREATE INDEX IF NOT EXISTS idx_purchases_date ON purchases(purchase_date, id);
@@ -377,7 +385,7 @@ function hashLegacyPassword(password: string) {
 
 export function resetMode(mode:Mode,companyId=1){
   const d=db(mode,companyId);
-  const tables=['sauda_allocations','saudas','inventory_lots','bank_statement_rows','bank_statement_imports','bank_matches','payment_allocations','account_movements','funding_schedule','funding_loan_transfers','payments','interest_payments','money_in','money_out','ledger','financing_receivables','purchases','sales','account_transactions','godowns','company_accounts','bank_accounts','party_aliases','funding_loans','parties','third_parties','import_batches','audit_logs'];
+  const tables=['sauda_allocations','saudas','inventory_lots','bank_statement_rows','bank_statement_imports','bank_matches','payment_allocations','document_overrides','loan_given_repayments','loans_given','account_movements','funding_schedule','funding_loan_transfers','payments','interest_payments','money_in','money_out','ledger','financing_receivables','purchases','sales','account_transactions','godowns','company_accounts','bank_accounts','party_aliases','funding_loans','parties','third_parties','import_batches','audit_logs'];
   const tx=d.transaction(()=>{
     for(const t of tables) d.prepare(`DELETE FROM ${t}`).run();
     d.prepare("DELETE FROM sqlite_sequence WHERE name IN ("+tables.map(()=>'?').join(',')+")").run(...tables);
@@ -393,7 +401,7 @@ export function resetTest(companyId=1){resetMode('TEST',companyId)}
 // database purge used by the Admin backup/purge screen.
 export function clearTransactionData(mode:Mode,companyId=1){
   const d=db(mode,companyId);
-  const tables=['sauda_allocations','saudas','inventory_lots','bank_statement_rows','bank_statement_imports','bank_matches','payment_allocations','account_movements','funding_schedule','payments','interest_payments','money_in','money_out','ledger','financing_receivables','purchases','sales','account_transactions'];
+  const tables=['sauda_allocations','saudas','inventory_lots','bank_statement_rows','bank_statement_imports','bank_matches','payment_allocations','document_overrides','loan_given_repayments','loans_given','account_movements','funding_schedule','payments','interest_payments','money_in','money_out','ledger','financing_receivables','purchases','sales','account_transactions'];
   const tx=d.transaction(()=>{
     for(const t of tables) d.prepare(`DELETE FROM ${t}`).run();
     d.prepare("DELETE FROM sqlite_sequence WHERE name IN ("+tables.map(()=>'?').join(',')+")").run(...tables);

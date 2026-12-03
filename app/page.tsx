@@ -7,7 +7,7 @@ import TransferDiagnostics from './components/TransferDiagnostics';
 import ProfilePanel from './components/ProfilePanel';
 import { ThemeSwitcher, SkeletonCards, SkeletonTable, Counter } from './components/ui';
 import DocumentTemplatesPanel from './components/DocumentTemplatesPanel';
-import ExecutiveDashboard from './components/ExecutiveDashboard';
+import FinanceDashboard from './components/FinanceDashboard';
 import GrnImportWizard from './components/GrnImportWizard';
 import {money} from '../lib/utils';
 import LicenseManagement from './components/LicenseManagement';
@@ -58,7 +58,7 @@ function dropScopedCache(scope:string){for(const k of [...apiGetCache.keys()])if
 /** v2.7: each screen loads only the /api/data modules it renders (always plus core, parties, accounts). */
 /** Modules the legacy MIS & Registers view inside Reports needs; loaded only while it is open. */
 const LEGACY_MIS_MODULES='account-history,money,ledger,payments,purchases,receivables';
-const TAB_MODULES:Record<string,string>={dashboard:'money,payments,purchases,receivables',sauda:'',funding:'funding',ledger:'ledger,purchases',accounts:'',parties:'',purchase:'purchases',payments:'payments,purchases',receivables:'receivables',gst:'receivables','money-in':'money','money-out':'money,funding,movements,loans-given','loans-given':'money,funding,movements,loans-given','account-movements':'money,funding,movements,loans-given',interest:'money',reports:'','commercial-bills':'purchases',transfers:'account-history,funding,money,payments,purchases,receivables'};
+const TAB_MODULES:Record<string,string>={dashboard:'',sauda:'',funding:'funding',ledger:'ledger,purchases',accounts:'',parties:'',purchase:'purchases',payments:'payments,purchases',receivables:'receivables',gst:'receivables','money-in':'money','money-out':'money,funding,movements,loans-given','loans-given':'money,funding,movements,loans-given','account-movements':'money,funding,movements,loans-given',interest:'money',reports:'','commercial-bills':'purchases',transfers:'account-history,funding,money,payments,purchases,receivables'};
 const pendingApiMutations=new Map<string,Promise<any>>();
 const newIdempotencyKey=()=>{try{return crypto.randomUUID()}catch{return `${Date.now()}-${Math.random().toString(36).slice(2)}`}};
 function notifyFinance(type:'success'|'error',message:string){window.dispatchEvent(new CustomEvent('finance-toast',{detail:{type,message}}));window.dispatchEvent(new CustomEvent('finance-feedback',{detail:{type,message}}));}
@@ -136,7 +136,7 @@ export default function Home(){
    {tab==='sauda'&&<SaudaBooking data={data} api={api} role={role} companyId={companyId} mode={mode} load={load}/>}
    {tab==='profile'&&<ProfilePanel companyName={companyName} role={role} menuAccess={menuAccess} mode={mode} canManageOrganisation={role==='ADMIN'} onOpenTab={openMenu}/>}
    {tab!=='license'&&hydrated&&!data.meta&&<div className="grid gap-3"><SkeletonCards count={4}/><SkeletonTable rows={5}/></div>}
-   {tab==='dashboard'&&hydrated&&<ExecutiveDashboard data={data} onReceive={()=>openMenu('receivables')} onOpenTab={openMenu} api={api} companyId={companyId} mode={mode}/>}
+   {tab==='dashboard'&&hydrated&&<FinanceDashboard api={api} mode={mode} companyId={companyId} onOpenTab={openMenu}/>}
    {}
    {tab==='party-aliases'&&<PartyAliasesPanel mode={mode} companyId={companyId} masterParties={data.parties||[]} masterThirdParties={data.thirdParties||[]}/>}  
    {tab==='accounts'&&<Accounts data={data} account={account} setAccount={setAccount} save={saveAccount} mode={mode}/>}

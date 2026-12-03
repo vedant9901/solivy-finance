@@ -61,7 +61,7 @@ function requiredFeatureForPath(path: string): string {
     ['/api/backup','backup'], ['/api/admin-backup-all','backup'], ['/api/export/gst','gst'],
     ['/api/export/payments','reports'], ['/api/export/purchases','reports'], ['/api/document-settings','document-settings'],
     ['/api/settings','settings'], ['/api/tds-check','payments'], ['/api/test-to-live','backup'], ['/api/transfers','intercompany-transfers'],
-    ['/api/data','dashboard'], ['/api/group-mis','dashboard'], ['/api/reports','reports'], ['/api/budgets','reports'], ['/api/transfers','intercompany-transfers'],
+    ['/api/data','dashboard'], ['/api/dashboard-summary','dashboard'], ['/api/group-mis','dashboard'], ['/api/reports','reports'], ['/api/budgets','reports'], ['/api/transfers','intercompany-transfers'],
   ];
   const match = rules.find(([prefix]) => path === prefix || path.startsWith(prefix + '/'));
   return match?.[1] || 'core';

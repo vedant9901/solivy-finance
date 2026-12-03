@@ -26,6 +26,7 @@ export const API_ACCESS: Record<string, MethodMap> = {
 
   // ---- reads --------------------------------------------------------------
   '/api/data': { GET: R },
+  '/api/dashboard-summary': { GET: R },
   '/api/accounts': { GET: R, POST: W, PUT: W, DELETE: W },
   '/api/account-movements': { GET: R, POST: W },
   '/api/admin-backup-all': { GET: R },

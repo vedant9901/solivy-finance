@@ -219,23 +219,5 @@ label { color: var(--ink-2); }
 
 /* ---------- dashboard (dashboard.css) in both modes --------------------- */
 .sd { color: var(--ink); }
-.sd-greet, .sd-h, .sd-strong, .sd-balance, .sd-wallet-name, .sd-party { color: var(--ink); }
-.sd-lede, .sd-sub, .sd-label, .sd-date, .sd-fineprint, .sd-muted-note, .sd-col-label, .sd-wallet-type, .sd-ref, .sd-legend { color: var(--muted); }
-.sd-card, .sd-kpi, .sd-balance-card, .sd-wallet, .sd-table-wrap, .sd-pop, .sd-picker { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-1); }
 /* v2.13.1: the rule above made the accent KPI (Realised profit) white-on-white; keep it coloured, in the user's theme accent. */
-.sd-kpi.sd-kpi-accent { background: linear-gradient(145deg, var(--primary-hover, #115e59), var(--primary, #0f766e)); border-color: transparent; color: #fff; }
-.sd-table th { background: var(--surface-3); color: var(--muted); }
-.sd-table td { color: var(--ink-2); border-color: var(--border); }
-.sd-table tbody tr:hover td { background: var(--surface-2); }
-.sd-seg, .sd-pills, .sd-search, .sd-select, .sd-icon-btn, .sd-btn-light { background: var(--surface-2); border-color: var(--border); color: var(--ink-2); }
-.sd-seg button[aria-pressed='true'], .sd-pills button[aria-pressed='true'] { background: var(--surface); color: var(--ink); }
-.sd-btn-dark { background: var(--primary); border-color: var(--primary); color: #fff; }
-.sd-chip-good { background: var(--positive-soft); color: var(--positive); }
-.sd-chip-bad { background: var(--negative-soft); color: var(--negative); }
-.sd-empty-cell, .sd-empty-li, .sd-wallet-empty, .sd-plot-empty, .sd-loading { color: var(--muted); }
-.sd-gridlines div { border-color: var(--border); }
-.sd-progress { background: var(--surface-3); }
-.sd-progress > div { background: linear-gradient(90deg, var(--accent-bright), var(--primary)); }
-.sd-num, .sd-balance { font-variant-numeric: tabular-nums; }
-html[data-mode='dark'] .sd-kpi-accent { opacity: .9; }
 .mobile-drawer-top .text-teal-700, .mobile-drawer .text-teal-700 { color: var(--accent-bright) !important; }

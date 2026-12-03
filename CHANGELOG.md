@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.14.0 — 2026-12-03 (simplified finance dashboard)
+- New dashboard, one server-aggregated request (`/api/dashboard-summary`, ~2 KB vs ~11 KB before on
+  the test fixture). Period: This month · This FY (Apr–Mar) · 12 months · Last FY.
+- **Performance:** Turnover, Gross margin, EBITDA, Net profit (pre-tax), each with its margin %.
+  **Position:** Available funds (and after vendor dues), Receivables (overdue, days of turnover),
+  Vendor payables (due by next week), Borrowed · Lent with next/overdue interest.
+  **Charts:** Turnover & EBITDA by month, Cash in vs out, Receivables ageing; each chart has a table view.
+  **Needs attention:** overdue receivables, bills and interest due, cash shortfall, sales without cost.
+- Every card shows its definition on hover. EBITDA = gross margin − operating expenses (Money Out →
+  Other); no depreciation or tax is recorded, so it equals operating profit before interest. Sales
+  without a cost are left out of margin and flagged rather than counted as 100 % margin.
+- The dashboard tab no longer downloads purchases, payments, receivables and money records.
+- Removed the previous dashboard component and its stylesheet.
+
 ## 2.13.3 — 2026-12-01 (final verification build)
 - **Record-only mode** (Company Settings → Track bank & cash balances = off) now hides the bank/cash
   account picker on Vendor Payments, Money In, Money Out and Interest Paid; the server already posts

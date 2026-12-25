@@ -45,9 +45,10 @@ async function __bridge_POST(req:Request){
       d.prepare(`INSERT INTO ledger(party_id,entry_date,entry_type,reference_id,reference_no,credit,narration) VALUES(?,?,?,?,?,?,?)`).run(x.party_id,x.purchase_date,'PURCHASE',r.lastInsertRowid,sampleNo,c.net_payable,'Purchase payable');
       if(recvPartyId){
         const rdDays=Math.max(0,Math.floor(n(x.receivable_due_days)));
-        const rd=x.receivable_due_date || dueDate(x.purchase_date,rdDays);
+        const rbd=/^\d{4}-\d{2}-\d{2}$/.test(String(x.receivable_bill_date||''))&&String(x.receivable_bill_date)>=String(x.purchase_date)?String(x.receivable_bill_date):x.purchase_date;
+        const rd=x.receivable_due_date || dueDate(rbd,rdDays);
         const receivableAmount=n(c.net_payable)+n(c.discount_amount)+n(x.other_charges);
-        d.prepare(`INSERT INTO financing_receivables(purchase_id,party_id,bill_no,bill_date,cost_amount,discount_amount,other_charges_profit,receivable_amount,due_days,due_date,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(Number(r.lastInsertRowid),recvPartyId,x.invoice_no||x.sample_no,x.purchase_date,c.net_payable,c.discount_amount,n(x.other_charges),receivableAmount,rdDays,rd,x.receivable_notes||'');
+        d.prepare(`INSERT INTO financing_receivables(purchase_id,party_id,bill_no,bill_date,cost_amount,discount_amount,other_charges_profit,receivable_amount,due_days,due_date,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(Number(r.lastInsertRowid),recvPartyId,x.invoice_no||x.sample_no,rbd,c.net_payable,c.discount_amount,n(x.other_charges),receivableAmount,rdDays,rd,x.receivable_notes||'');
       }
       return Number(r.lastInsertRowid);
     });
@@ -73,8 +74,13 @@ function receivableOnly(req:Request,d:any,p:any,x:any,paid:boolean){
   const partyId=Number(x.receivable_party_id||0);
   const days=Math.max(0,Math.floor(n(x.receivable_due_days)));
   if(x.receivable_due_date&&!/^\d{4}-\d{2}-\d{2}$/.test(String(x.receivable_due_date))) throw Error('Receivable due date is not a valid date.');
-  const due=String(x.receivable_due_date||'')||dueDate(p.purchase_date,days);
-  if(due<String(p.purchase_date)) throw Error('The receivable cannot fall due before the purchase date.');
+  // v2.14.2: the receivable's bill date (when you billed the party) may differ from the purchase
+  // date and can be changed afterwards; the due date counts from it. It never predates the purchase.
+  if(x.receivable_bill_date&&!/^\d{4}-\d{2}-\d{2}$/.test(String(x.receivable_bill_date))) throw Error('Receivable bill date is not a valid date.');
+  const billDate=String(x.receivable_bill_date||before?.bill_date||p.purchase_date);
+  if(billDate<String(p.purchase_date)) throw Error('The receivable bill date cannot be before the purchase date.');
+  const due=String(x.receivable_due_date||'')||dueDate(billDate,days);
+  if(due<billDate) throw Error('The receivable cannot fall due before its bill date.');
   const notes=String(x.receivable_notes??before?.notes??'').slice(0,500);
   const received=Number(before?.received_amount||0)>0;
   if(received&&partyId!==Number(before.party_id)) throw Error('Receipts are already recorded against this receivable, so its party cannot change. Reverse those receipts first; the due days, due date and notes can still be updated.');
@@ -86,11 +92,11 @@ function receivableOnly(req:Request,d:any,p:any,x:any,paid:boolean){
   ensureParty(d,partyId);
   // Derived from the stored purchase, exactly as a full save derives it.
   const cost=n(p.net_payable), disc=n(p.discount_amount), other=n(p.other_charges);
-  const values=[partyId,p.invoice_no||p.sample_no,p.purchase_date,cost,disc,other,cost+disc+other,days,due,notes];
+  const values=[partyId,p.invoice_no||p.sample_no,billDate,cost,disc,other,cost+disc+other,days,due,notes];
   d.transaction(()=>{
     if(before) d.prepare('UPDATE financing_receivables SET party_id=?,bill_no=?,bill_date=?,cost_amount=?,discount_amount=?,other_charges_profit=?,receivable_amount=?,due_days=?,due_date=?,notes=? WHERE purchase_id=?').run(...values,p.id);
     else d.prepare('INSERT INTO financing_receivables(purchase_id,party_id,bill_no,bill_date,cost_amount,discount_amount,other_charges_profit,receivable_amount,due_days,due_date,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(p.id,...values);
-    audit(d,who,p.id,{sampleNo:p.sample_no,before:before?{party_id:before.party_id,due_days:before.due_days,due_date:before.due_date,notes:before.notes}:null,after:{party_id:partyId,due_days:days,due_date:due,notes},paid});
+    audit(d,who,p.id,{sampleNo:p.sample_no,before:before?{party_id:before.party_id,bill_date:before.bill_date,due_days:before.due_days,due_date:before.due_date,notes:before.notes}:null,after:{party_id:partyId,bill_date:billDate,due_days:days,due_date:due,notes},paid});
   })();
   const after=d.prepare('SELECT r.*,x.name party_name FROM financing_receivables r JOIN parties x ON x.id=r.party_id WHERE r.purchase_id=?').get(p.id) as any;
   return NextResponse.json({ok:true,id:p.id,receivable:after,message:`Receivable for ${p.sample_no} updated: ${after.party_name}, due ${after.due_date}.`});
@@ -117,7 +123,7 @@ async function __bridge_PUT(req:Request){
       d.prepare(`UPDATE purchases SET sample_no=?,party_id=?,broker_party_id=?,purchase_date=?,goods_description=?,bags_qty=?,invoice_no=?,hsn=?,gst_type=?,gst_rate=?,gst_taxable=?,gst_amount=?,gross_weight=?,net_weight=?,rate=?,freight=?,unload_charge=?,moisture=?,discount_pct=?,driver_rokdi=?,other_charges=?,quality_deduct_per_mt=?,quality_deduct_rate_per_kg=?,gross_amount=?,discount_amount=?,quality_deduct_amount=?,total_deduction=?,net_payable=?,notes=?,payment_due_days=?,payment_due_date=?,godown_id=?,truck_number=?,discount_after_quality=? WHERE id=?`).run(x.sample_no,x.party_id,brokerPartyId||null,x.purchase_date,x.goods_description||'',n(x.bags_qty),x.invoice_no||'',x.hsn||'',x.gst_type||'NONE',n(x.gst_rate),n(x.gst_taxable),Math.round(n(x.gst_taxable)*n(x.gst_rate))/100,n(x.gross_weight),n(x.net_weight),n(x.rate),n(x.freight),n(x.unload_charge),n(x.moisture),n(x.discount_pct),n(x.driver_rokdi),n(x.other_charges),n(x.quality_deduct_per_mt),n(x.quality_deduct_rate_per_kg),c.gross_amount,c.discount_amount,c.quality_deduct_amount,c.total_deduction,c.net_payable,x.notes||'',dueDays,dueDateValue,godownId||null,String(x.truck_number??p.truck_number??'').trim(),discountAfterQuality,id);
       d.prepare("DELETE FROM ledger WHERE entry_type='PURCHASE' AND reference_id=?").run(id);
       d.prepare(`INSERT INTO ledger(party_id,entry_date,entry_type,reference_id,reference_no,credit,narration) VALUES(?,?,?,?,?,?,?)`).run(x.party_id,x.purchase_date,'PURCHASE',id,x.sample_no,c.net_payable,'Purchase payable');
-      if(recvPartyId){const rdDays=Math.max(0,Math.floor(n(x.receivable_due_days)));const rd=x.receivable_due_date||dueDate(x.purchase_date,rdDays);const values=[recvPartyId,x.invoice_no||x.sample_no,x.purchase_date,c.net_payable,c.discount_amount,n(x.other_charges),n(c.net_payable)+n(c.discount_amount)+n(x.other_charges),rdDays,rd,x.receivable_notes||'',id];if(existingReceivable){d.prepare('UPDATE financing_receivables SET party_id=?,bill_no=?,bill_date=?,cost_amount=?,discount_amount=?,other_charges_profit=?,receivable_amount=?,due_days=?,due_date=?,notes=? WHERE purchase_id=?').run(...values);}else{d.prepare(`INSERT INTO financing_receivables(purchase_id,party_id,bill_no,bill_date,cost_amount,discount_amount,other_charges_profit,receivable_amount,due_days,due_date,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,...values.slice(0,10));}}else if(existingReceivable){d.prepare('DELETE FROM financing_receivables WHERE id=?').run(existingReceivable.id);}
+      if(recvPartyId){const rdDays=Math.max(0,Math.floor(n(x.receivable_due_days)));const rbd=/^\d{4}-\d{2}-\d{2}$/.test(String(x.receivable_bill_date||''))&&String(x.receivable_bill_date)>=String(x.purchase_date)?String(x.receivable_bill_date):x.purchase_date;const rd=x.receivable_due_date||dueDate(rbd,rdDays);const values=[recvPartyId,x.invoice_no||x.sample_no,rbd,c.net_payable,c.discount_amount,n(x.other_charges),n(c.net_payable)+n(c.discount_amount)+n(x.other_charges),rdDays,rd,x.receivable_notes||'',id];if(existingReceivable){d.prepare('UPDATE financing_receivables SET party_id=?,bill_no=?,bill_date=?,cost_amount=?,discount_amount=?,other_charges_profit=?,receivable_amount=?,due_days=?,due_date=?,notes=? WHERE purchase_id=?').run(...values);}else{d.prepare(`INSERT INTO financing_receivables(purchase_id,party_id,bill_no,bill_date,cost_amount,discount_amount,other_charges_profit,receivable_amount,due_days,due_date,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,...values.slice(0,10));}}else if(existingReceivable){d.prepare('DELETE FROM financing_receivables WHERE id=?').run(existingReceivable.id);}
     })();
     return NextResponse.json({ok:true,calc:c});
   }catch(e:any){const msg=String(e?.message||e);return NextResponse.json({error:msg.includes('UNIQUE constraint failed: purchases.sample_no')?'Sample number already exists. Enter a unique sample number or leave it blank to generate one automatically.':msg},{status:400});}

@@ -85,7 +85,7 @@ async function __bridge_GET(req: Request) {
     }
 
     if (want('purchases') && can('purchase')) {
-      const purchases = d.prepare(`SELECT p.*,x.name party_name,x.email party_email,x.contact party_contact,bp.name broker_party_name,bp.contact broker_contact,bp.email broker_email, r.party_id receivable_party_id, rp.name receivable_party_name, r.receivable_amount, r.due_days receivable_due_days, r.due_date receivable_due_date, r.notes receivable_notes, ${PAID} paid_amount, p.net_payable-${PAID} outstanding FROM purchases p JOIN parties x ON x.id=p.party_id LEFT JOIN parties bp ON bp.id=p.broker_party_id LEFT JOIN financing_receivables r ON r.purchase_id=p.id LEFT JOIN parties rp ON rp.id=r.party_id ORDER BY p.purchase_date DESC,p.id DESC`).all();
+      const purchases = d.prepare(`SELECT p.*,x.name party_name,x.email party_email,x.contact party_contact,bp.name broker_party_name,bp.contact broker_contact,bp.email broker_email, r.party_id receivable_party_id, rp.name receivable_party_name, r.receivable_amount, r.bill_date receivable_bill_date, r.due_days receivable_due_days, r.due_date receivable_due_date, r.notes receivable_notes, ${PAID} paid_amount, p.net_payable-${PAID} outstanding FROM purchases p JOIN parties x ON x.id=p.party_id LEFT JOIN parties bp ON bp.id=p.broker_party_id LEFT JOIN financing_receivables r ON r.purchase_id=p.id LEFT JOIN parties rp ON rp.id=r.party_id ORDER BY p.purchase_date DESC,p.id DESC`).all();
       // v2.8.0: the register and the purchase form must show the same Net Payable. The stored
       // net_payable stays authoritative (it is what the ledger posted); each row also reports the
       // discount base it was saved with, so the form computes with that rule instead of today's
@@ -95,7 +95,8 @@ async function __bridge_GET(req: Request) {
       const withRule = (p: any) => { const r = effectiveDiscountRule(p, companyRule); return { ...p, discount_rule_used: r.rule, net_payable_calc: r.calculated, net_payable_matches: r.reproduces }; };
       // The legacy (no ?modules=) response keeps the exact v2.6.30 shape; the derived fields are
       // only added for module-based callers (tests/integration/data-parity.test.ts holds this).
-      const shaped = legacy ? purchases : purchases.map(withRule);
+      // v2.14.2 receivable_bill_date is module-mode only, so the legacy shape stays exact.
+      const shaped = legacy ? purchases.map(({ receivable_bill_date, ...rest }: any) => rest) : purchases.map(withRule);
       out.purchases = can('parties') ? shaped : shaped.map((p: any) => ({ ...p, party_email: '', party_contact: '', broker_contact: '', broker_email: '' }));
     } else if (want('purchases')) out.purchases = [];
 

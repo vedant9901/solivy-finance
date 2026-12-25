@@ -53,6 +53,42 @@ async function handler(req: Request) {
     const firstMonth = P.months[0], lastMonth = P.months[P.months.length - 1];
     const seriesFrom = `${firstMonth}-01`, seriesTo = monthEnd(Number(lastMonth.slice(0, 4)), Number(lastMonth.slice(5, 7)) - 1);
     const has = (t: string) => tableExists(d, t);
+
+    // v2.14.2: drill-down — the actual rows behind a card, so clicking "overdue" or "due bills"
+    // shows which bills. Same definitions as the summary figures; capped at 500 rows.
+    const detail = String(u.searchParams.get('detail') || '');
+    if (detail) {
+      const PAIDX = `COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payments pay ON pay.id=pa.payment_id WHERE pa.purchase_id=p.id AND pay.status='POSTED'),0)`;
+      const DUEX = `CASE WHEN COALESCE(p.payment_due_date,'')<>'' THEN p.payment_due_date ELSE date(p.purchase_date,'+'||COALESCE(p.payment_due_days,0)||' days') END`;
+      const RDUEX = `CASE WHEN COALESCE(r.due_date,'')<>'' THEN r.due_date ELSE date(r.bill_date,'+'||COALESCE(r.due_days,0)||' days') END`;
+      const OUTX = `(r.receivable_amount-COALESCE(r.received_amount,0)-COALESCE(r.tds_amount,0))`;
+      const late = (due: string) => Math.round((new Date(`${today}T00:00:00`).getTime() - new Date(`${due}T00:00:00`).getTime()) / 86400000);
+      if (['receivables', 'overdue', 'bucket'].includes(detail)) {
+        if (!(can('receivables') || can('dashboard'))) return NextResponse.json({ error: 'No access to receivables.' }, { status: 403 });
+        const bills = d.prepare(`SELECT 'Bill' kind, r.purchase_id id, r.bill_no ref, x.name party, r.bill_date date, ${RDUEX} due, r.receivable_amount amount, ${OUTX} outstanding FROM financing_receivables r JOIN purchases p ON p.id=r.purchase_id JOIN parties x ON x.id=r.party_id WHERE p.status='POSTED' AND ${OUTX} > 0.009`).all() as any[];
+        const sales = d.prepare(`SELECT 'Sale' kind, id, invoice_no ref, customer_name party, invoice_date date, CASE WHEN COALESCE(due_date,'')<>'' THEN due_date ELSE date(invoice_date,'+'||COALESCE(due_days,0)||' days') END due, total_value amount, (total_value-COALESCE(received_amount,0)) outstanding FROM sales WHERE status='POSTED' AND COALESCE(received,0)=0 AND total_value-COALESCE(received_amount,0) > 0.009`).all() as any[];
+        const ranges: Array<[number, number]> = [[-Infinity, 0], [0, 30], [30, 60], [60, 90], [90, Infinity]];
+        const b = Math.max(0, Math.min(4, Number(u.searchParams.get('bucket') || 0)));
+        let rows = [...bills, ...sales].map((x) => ({ ...x, days_late: late(String(x.due)), amount: r2(x.amount), outstanding: r2(x.outstanding) }));
+        if (detail === 'overdue') rows = rows.filter((x) => x.days_late > 0);
+        if (detail === 'bucket') rows = rows.filter((x) => x.days_late > ranges[b][0] && x.days_late <= ranges[b][1]);
+        rows.sort((a, c) => c.days_late - a.days_late || c.outstanding - a.outstanding);
+        return NextResponse.json({ ok: true, detail, as_of: today, total: r2(rows.reduce((t, x) => t + x.outstanding, 0)), count: rows.length, rows: rows.slice(0, 500) });
+      }
+      if (['payables', 'payables_due'].includes(detail)) {
+        if (!(can('payments') || can('purchase') || can('dashboard'))) return NextResponse.json({ error: 'No access to payables.' }, { status: 403 });
+        const rows = (d.prepare(`SELECT 'Purchase' kind, p.id id, COALESCE(NULLIF(p.invoice_no,''),p.sample_no) ref, x.name party, p.purchase_date date, ${DUEX} due, p.net_payable amount, p.net_payable-${PAIDX} outstanding FROM purchases p JOIN parties x ON x.id=p.party_id WHERE p.status='POSTED' AND p.net_payable-${PAIDX} > 0.009 ${detail === 'payables_due' ? `AND ${DUEX} <= ?` : ''} ORDER BY due, p.id LIMIT 500`).all(...(detail === 'payables_due' ? [addDays(today, 7)] : [])) as any[])
+          .map((x) => ({ ...x, days_late: late(String(x.due)), amount: r2(x.amount), outstanding: r2(x.outstanding) }));
+        return NextResponse.json({ ok: true, detail, as_of: today, total: r2(rows.reduce((t, x) => t + x.outstanding, 0)), count: rows.length, rows });
+      }
+      if (detail === 'interest') {
+        if (!(can('funding') || can('dashboard'))) return NextResponse.json({ error: 'No access to funding.' }, { status: 403 });
+        const rows = (d.prepare(`SELECT 'Interest' kind, s.id id, l.loan_no ref, l.lender_name party, s.due_date date, s.due_date due, s.interest_amount amount, (s.interest_amount-s.paid_amount) outstanding FROM funding_schedule s JOIN funding_loans l ON l.id=s.loan_id WHERE s.status IN ('DUE','PARTIAL') AND l.status='ACTIVE' ORDER BY s.due_date, s.id LIMIT 500`).all() as any[])
+          .map((x) => ({ ...x, days_late: late(String(x.due)), amount: r2(x.amount), outstanding: r2(x.outstanding) }));
+        return NextResponse.json({ ok: true, detail, as_of: today, total: r2(rows.reduce((t, x) => t + x.outstanding, 0)), count: rows.length, rows });
+      }
+      return NextResponse.json({ error: 'Unknown detail.' }, { status: 400 });
+    }
     const moneyOutDest = has('money_out') && (d.prepare("SELECT 1 FROM pragma_table_info('money_out') WHERE name='destination_company_id'").get() ? 'AND COALESCE(destination_company_id,0)=0' : '');
 
     // ---- profit & loss for the period, and the same split by month for the charts ------------------
@@ -119,6 +155,58 @@ async function handler(req: Request) {
     const days = Math.max(1, Math.round((new Date(`${P.to}T00:00:00`).getTime() - new Date(`${P.from}T00:00:00`).getTime()) / 86400000) + 1);
     const dso = cur.turnover > 0 ? Math.round(receivables / (cur.turnover / days)) : null;
 
+    // ---- earnings targets from the trend (EBITDA = "earnings" on the dashboard) --------------------
+    // Monthly earnings for the last 24 months, then: trend pace = average of the last 3 complete
+    // months; growth = that pace vs the 3 months before it, capped at ±25 % so one odd month cannot
+    // swing the target. This month's target = pace × (1 + growth). This FY's target = last FY's
+    // earnings × (1 + growth) when last FY has data, otherwise this month's target carried across
+    // the remaining months (last FY counts only if 9+ of its months had earnings). Nothing here is a budget: the screen labels it "based on your trend".
+    const now = new Date(), curM = ymd(now).slice(0, 7);
+    const m24 = lastMonths(now, 24), e24From = `${m24[0]}-01`;
+    const g24F = byMonth(`SELECT substr(r.bill_date,1,7) m, SUM(r.receivable_amount-r.cost_amount) v FROM financing_receivables r JOIN purchases p ON p.id=r.purchase_id WHERE p.status='POSTED' AND r.bill_date BETWEEN ? AND ? GROUP BY m`, e24From, today);
+    const g24S = byMonth(`SELECT substr(invoice_date,1,7) m, SUM(CASE WHEN cost_amount>0 THEN taxable_value-cost_amount ELSE 0 END) v FROM sales WHERE status='POSTED' AND invoice_date BETWEEN ? AND ? GROUP BY m`, e24From, today);
+    const o24 = has('money_out') ? byMonth(`SELECT substr(payment_date,1,7) m, SUM(amount) v FROM money_out WHERE status='POSTED' AND out_type='OTHER' ${moneyOutDest} AND payment_date BETWEEN ? AND ? GROUP BY m`, e24From, today) : {};
+    const earn = (m: string) => (g24F[m] || 0) + (g24S[m] || 0) - (o24[m] || 0);
+    const complete = m24.filter((m) => m < curM);
+    const avg = (ms: string[]) => (ms.length ? ms.reduce((a, m) => a + earn(m), 0) / ms.length : 0);
+    const last3 = complete.slice(-3), prev3 = complete.slice(-6, -3);
+    const hasHistory = complete.some((m) => earn(m) !== 0);
+    // A quiet last quarter would make the target zero; then the 12-month average is the fairer pace
+    // (growth is not applied to it, since there is no recent trend to extrapolate).
+    const pace3 = avg(last3), pace12 = avg(complete.slice(-12));
+    const paceBasis = pace3 > 0 || pace12 <= 0 ? '3m' : '12m';
+    const pace = paceBasis === '3m' ? pace3 : pace12, prevPace = avg(prev3);
+    const growth = paceBasis === '3m' && prevPace > 0 ? Math.max(-0.25, Math.min(0.25, pace / prevPace - 1)) : null;
+    const monthTarget = hasHistory ? Math.max(0, pace * (1 + (growth || 0))) : null;
+    const mtd = earn(curM);
+    const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), dayNo = now.getDate();
+    const fy = fyOf(now), fyMs = fyMonths(fy.startYear), fyDone = fyMs.filter((m) => m <= curM);
+    const fytd = fyDone.reduce((a, m) => a + earn(m), 0);
+    const lastFyMs = fyMonths(fy.startYear - 1);
+    // Last FY is a fair base only if the business traded through most of it (9+ months with earnings).
+    const lastFyKnown = lastFyMs.filter((m) => earn(m) !== 0).length >= 9;
+    const lastFy = lastFyMs.reduce((a, m) => a + earn(m), 0);
+    const monthsAfter = fyMs.filter((m) => m > curM).length;
+    const fyTarget = !hasHistory ? null : lastFyKnown && lastFy > 0 ? lastFy * (1 + (growth || 0)) : (fytd - mtd) + (monthTarget || 0) * (1 + monthsAfter);
+    const fyProjected = (fytd - mtd) + (dayNo ? (mtd / dayNo) * dim : 0) + pace * monthsAfter;
+    const targets = !showPnl ? null : {
+      basis: !hasHistory ? 'none' : lastFyKnown && lastFy > 0 ? 'last-fy' : 'trend',
+      pace: r2(pace), pace_basis: paceBasis, growth_pct: growth === null ? null : Math.round(growth * 1000) / 10,
+      month: { label: now.toLocaleString('en-IN', { month: 'long' }), earned: r2(mtd), target: monthTarget === null ? null : r2(monthTarget), needed: monthTarget === null ? null : r2(Math.max(0, monthTarget - mtd)), per_day: monthTarget === null ? null : r2(Math.max(0, monthTarget - mtd) / Math.max(1, dim - dayNo + 1)), projected: r2(dayNo ? (mtd / dayNo) * dim : 0), days_left: dim - dayNo + 1 },
+      year: { label: fy.label, earned: r2(fytd), target: fyTarget === null ? null : r2(fyTarget), needed: fyTarget === null ? null : r2(Math.max(0, fyTarget - fytd)), per_month: fyTarget === null ? null : r2(Math.max(0, fyTarget - fytd) / (monthsAfter + 1)), projected: r2(fyProjected), last_fy: r2(lastFy), months_left: monthsAfter + 1 },
+    };
+
+    // ---- top parties: customers by billing in the period, vendors by purchases in the period -------
+    const topCustomers = can('receivables') || isAdmin ? (d.prepare(`SELECT name, SUM(turnover) turnover, SUM(outstanding) outstanding FROM (
+        SELECT x.name name, r.receivable_amount turnover, MAX(0, r.receivable_amount-COALESCE(r.received_amount,0)-COALESCE(r.tds_amount,0)) outstanding FROM financing_receivables r JOIN purchases p ON p.id=r.purchase_id JOIN parties x ON x.id=r.party_id WHERE p.status='POSTED' AND r.bill_date BETWEEN ? AND ?
+        UNION ALL SELECT customer_name, taxable_value, CASE WHEN COALESCE(received,0)=0 THEN MAX(0,total_value-COALESCE(received_amount,0)) ELSE 0 END FROM sales WHERE status='POSTED' AND invoice_date BETWEEN ? AND ?
+      ) GROUP BY name ORDER BY turnover DESC LIMIT 5`).all(P.from, P.to, P.from, P.to) as any[]).map((x) => ({ name: String(x.name), value: r2(x.turnover), outstanding: r2(x.outstanding) })) : [];
+    const topVendors = can('purchase') || can('payments') || isAdmin ? (d.prepare(`SELECT x.name name, SUM(p.net_payable) value, SUM(MAX(0,p.net_payable-${PAID})) outstanding FROM purchases p JOIN parties x ON x.id=p.party_id WHERE p.status='POSTED' AND p.purchase_date BETWEEN ? AND ? GROUP BY x.id ORDER BY value DESC LIMIT 5`).all(P.from, P.to) as any[]).map((x) => ({ name: String(x.name), value: r2(x.value), outstanding: r2(x.outstanding) })) : [];
+
+    // ---- accounts and the interest calendar ---------------------------------------------------------
+    const accounts = tracking && (can('accounts') || isAdmin) ? (d.prepare(`SELECT a.id, a.account_name name, a.account_type type, a.bank_name bank, a.opening_balance + COALESCE((SELECT SUM(CASE WHEN t.transaction_type='CREDIT' THEN t.amount ELSE -t.amount END) FROM account_transactions t WHERE t.account_id=a.id),0) balance FROM company_accounts a WHERE a.active=1 AND a.account_name<>? ORDER BY balance DESC LIMIT 4`).all(RECORD_ACCOUNT_NAME) as any[]).map((a) => ({ ...a, balance: r2(a.balance) })) : [];
+    const interestDue = can('funding') || isAdmin ? (d.prepare(`SELECT s.due_date date, l.lender_name lender, l.loan_no, (s.interest_amount-s.paid_amount) amount FROM funding_schedule s JOIN funding_loans l ON l.id=s.loan_id WHERE s.status IN ('DUE','PARTIAL') AND l.status='ACTIVE' ORDER BY s.due_date, s.id LIMIT 4`).all() as any[]).map((x) => ({ ...x, amount: r2(x.amount), overdue: String(x.date) < today })) : [];
+
     return NextResponse.json({
       ok: true, as_of: today, bank_tracking: tracking,
       period: { key: P.key, label: P.label, from: P.from, to: P.to },
@@ -134,6 +222,7 @@ async function handler(req: Request) {
       },
       monthly: showPnl ? monthly : [],
       ageing, top_debtors: can('receivables') || isAdmin ? topDebtors : [],
+      targets, top_customers: topCustomers, top_vendors: topVendors, accounts, interest_due: interestDue,
     });
   } catch (e: any) { return NextResponse.json({ error: e?.message || 'Could not load the dashboard.' }, { status: 500 }); }
 }

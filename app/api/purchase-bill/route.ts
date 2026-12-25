@@ -53,7 +53,7 @@ async function __bridge_GET(req:Request){
     toParty=tp;
   }
 
-  const company=adminDb().prepare('SELECT id,name,code,address,city,state,email,gstin,pan,financial_year FROM companies WHERE id=?').get(companyId) as any;
+  const company=adminDb().prepare('SELECT id,name,code,address,city,state,email,phone,gstin,pan,financial_year FROM companies WHERE id=?').get(companyId) as any;
   if(!company)throw Error('Company not found');
   const companyBank=d.prepare('SELECT * FROM company_accounts WHERE active=1 ORDER BY id LIMIT 1').get() as any;
   const raw=d.prepare('SELECT commercial_bill_settings,third_party_bill_settings FROM company_settings WHERE id=1').get() as any;
@@ -109,7 +109,8 @@ async function __bridge_GET(req:Request){
   if(bool(s,'show_company_address')){for(const line of [company.address,company.city,company.state].map(clean).filter(Boolean)){text(doc,line,L+3.5,y,118);y+=4;}}
   if(bool(s,'show_company_gst')&&clean(company.gstin)){text(doc,`GSTIN : ${company.gstin}`,L+3.5,y);y+=4;}
   if(bool(s,'show_company_pan')&&clean(company.pan)){text(doc,`PAN : ${company.pan}`,L+3.5,y);y+=4;}
-  if(bool(s,'show_company_email')&&clean(company.email)){text(doc,`E-Mail : ${company.email}`,L+3.5,y);}
+  if(bool(s,'show_company_email')&&clean(company.email)){text(doc,`E-Mail : ${company.email}`,L+3.5,y);y+=4;}
+  if(bool(s,'show_company_phone')&&clean(company.phone)){text(doc,`Phone : ${company.phone}`,L+3.5,y);}
 
   // Right metadata grid: retain the source layout but omit empty values.
   // For a 3rd Party Bill, use the invoice number entered in Purchase Entry exactly;

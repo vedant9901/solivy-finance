@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.14.2 — 2026-12-25 (receivable bill date, commercial bills list, company phone, drill-downs)
+- **Receivable bill date** can be set on the purchase and changed later (Receivable button / edit);
+  must be on or after the purchase date; due date recomputed from it unless typed; audited.
+  Vendor payable, payments and ledger untouched.
+- **Commercial & Third-Party Bills**: new responsive list — search (bill, sample, party, truck,
+  goods), date range, 20 per page, table on desktop, cards on phones; no more 100-row cap.
+- **Company phone** field (companies.phone, additive column). E-mail and phone print on the
+  commercial bill, third-party bill and payment advice when present; each has a Document Settings
+  toggle (payment advice e-mail was previously always printed — now toggleable, default on).
+- **Dashboard drill-downs**: Receivables, Vendor payables, each ageing bucket, overdue %, interest
+  due and the Needs-attention alerts open a list of the actual bills (party, date, due, days late,
+  outstanding) via `/api/dashboard-summary?detail=…` (same definitions as the cards, ≤500 rows,
+  permission-checked).
+- **Turnover ⓘ** popover shows the formula and this period's split (bills + sales = total).
+
+## 2.14.1 — 2026-12-03 (financing dashboard: the previous look, plus targets)
+- Restored the v2.6 dashboard design (available-funds card with account wallets and quick actions,
+  gradient accent tile, rounded column chart with hatched second series, top parties with avatars),
+  now themed by the user's accent colour and dark mode.
+- Animation: figures count up, chart columns grow in month by month, progress and party bars grow;
+  all off under reduced motion.
+- **Earnings target** (EBITDA): this month and this FY — earned so far, target, still needed, per
+  day / per month, and the projection at the current pace, with an "On pace / Behind pace" chip.
+  Target = last 3 complete months' average × trend growth (capped ±25 %); if the last quarter was
+  idle, the 12-month average. Year target = last FY × growth when last FY had 9+ trading months,
+  otherwise the monthly target across the remaining months. No history → no target is shown.
+- Funding & interest card with the next interest dues (overdue in red); Top parties with a
+  Customers / Vendors switch; chart switch Earnings / Cash flow with a table view.
+
 ## 2.14.0 — 2026-12-03 (simplified finance dashboard)
 - New dashboard, one server-aggregated request (`/api/dashboard-summary`, ~2 KB vs ~11 KB before on
   the test fixture). Period: This month · This FY (Apr–Mar) · 12 months · Last FY.

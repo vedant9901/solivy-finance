@@ -94,6 +94,7 @@ export function buildBillModel(input: { row: any; company: any; companyBank: any
     bool(s, 'show_company_gst') && clean(company.gstin) ? `GSTIN : ${company.gstin}` : '',
     bool(s, 'show_company_pan') && clean(company.pan) ? `PAN : ${company.pan}` : '',
     bool(s, 'show_company_email') && clean(company.email) ? `E-Mail : ${company.email}` : '',
+    bool(s, 'show_company_phone') && clean(company.phone) ? `Phone : ${company.phone}` : '',
   ].filter(Boolean);
   const buyerLines = [bool(s, 'show_party_address', true) ? clean(toParty.address) : '', bool(s, 'show_party_contact') && toParty.contact ? `Contact : ${toParty.contact}` : '', bool(s, 'show_party_gst') && toParty.gst ? `GSTIN : ${toParty.gst}` : '', bool(s, 'show_party_pan') && toParty.pan ? `PAN : ${toParty.pan}` : ''].filter(Boolean);
   const broker = row.broker_party_name ? [`Broker: ${row.broker_party_name}`, row.broker_contact ? `Broker Contact: ${row.broker_contact}` : '', row.broker_email ? `Broker Email: ${row.broker_email}` : ''].filter(Boolean) : [];
